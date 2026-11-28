@@ -123,13 +123,12 @@ def has_pr_workflow():
 
 
 def seeds_skipped():
-    """The default CI files are offered only while no workflow provides the required check."""
+    """The default CI files are offered only while no PR workflow exists."""
     if read(BASE / SEED_FILES[0]) is not None:
         return False  # adopted earlier: update them like any harness file
     name = required_check_name()
-    configured = bool(re.search(r"\*\*Required CI check:\*\*", read(Path(CONFIG_FILE)) or ""))
     return (name is None or any(Path(p).exists() for p in SEED_FILES)
-            or workflow_provides(name) or (not configured and has_pr_workflow()))
+            or workflow_provides(name) or has_pr_workflow())
 
 
 def required_check_name():

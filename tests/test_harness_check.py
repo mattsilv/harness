@@ -265,7 +265,8 @@ class SeededCiFiles(unittest.TestCase):
         root = Path(tmp.name)
         src = root / "harness" / "template"
         for p, text in {".github/workflows/checks.yml": WORKFLOW, "scripts/checks.sh": "x\n",
-                        "AGENTS.md": "rules\n"}.items():
+                        "AGENTS.md": "rules\n",
+                        "PROJECT_CONFIG.md": "- **Required CI check:** `checks`\n"}.items():
             (src / p).parent.mkdir(parents=True, exist_ok=True)
             (src / p).write_text(text)
         repo = root / "repo"
@@ -307,7 +308,7 @@ class SeededCiFiles(unittest.TestCase):
         self.assertFalse((repo / ".harness/base/.github/workflows/checks.yml").exists())
         self.assertEqual([], changed)
 
-    def test_existing_pr_workflow_skips_seeds_when_required_check_unset(self):
+    def test_existing_pr_workflow_skips_seeds_even_after_project_config_added(self):
         own = "on: pull_request\njobs:\n  ci:\n    runs-on: ubuntu-latest\n"
         repo, changed = self.init_in({".github/workflows/ci.yml": own})
         self.assertFalse((repo / ".github/workflows/checks.yml").exists())
