@@ -116,13 +116,19 @@ def changed(upstream):
             if read(BASE / p) != t and not (skip and p in SEED_FILES)]
 
 
+def has_pr_workflow():
+    """Any workflow in .github/workflows runs on pull requests."""
+    return any("pull_request" in f.read_text(errors="ignore")
+               for f in sorted(WORKFLOWS.glob("*.y*ml")))
+
+
 def seeds_skipped():
-    """The default CI files are offered only while no workflow provides the required check."""
+    """The default CI files are offered only while no PR workflow exists."""
     if read(BASE / SEED_FILES[0]) is not None:
         return False  # adopted earlier: update them like any harness file
     name = required_check_name()
     return (name is None or any(Path(p).exists() for p in SEED_FILES)
-            or workflow_provides(name))
+            or workflow_provides(name) or has_pr_workflow())
 
 
 def required_check_name():
@@ -201,8 +207,12 @@ def report_local():
     base_files = [f.relative_to(BASE) for f in BASE.rglob("*") if f.is_file()]
     conflicted = [str(p) for p in base_files if "<<<<<<< local" in (read(p) or "")]
     if conflicted:
-        print(f"harness: unresolved merge conflicts in {', '.join(conflicted)}; "
-              "resolve them with the operator.")
+        if updates_policy() == "auto":
+            print(f"harness: unresolved merge conflicts in {', '.join(conflicted)}; "
+                  "resolve them keeping local edits, and ask the operator only if intent is unclear.")
+        else:
+            print(f"harness: unresolved merge conflicts in {', '.join(conflicted)}; "
+                  "resolve them with the operator.")
         return
     labels = unset_values()
     if labels:
@@ -245,6 +255,16 @@ def gh_api(path):
     if not m and "git remote" not in err and (r.returncode == 4 or "gh auth login" in err):
         return None, None, "gh is not authenticated (run `gh auth login`)"
     return (int(m.group(1)) if m else None), None, err.removeprefix("gh: ")
+
+
+def is_offline_error(err):
+    """Whether a `gh` error reflects missing network/sandbox access rather than auth or repo config."""
+    low = (err or "").lower()
+    return any(s in low for s in (
+        "error connecting to", "operation not permitted", "no such host",
+        "temporary failure in name resolution", "network is unreachable",
+        "connection refused", "timed out", "i/o timeout",
+    ))
 
 
 def plan_blocked(status, err):
@@ -353,7 +373,11 @@ def report_ci_gate():
             write(cache, json.dumps(cache_key))
     if state == "no-remote" and not auto:
         state = "ok"  # no GitHub repo to protect; only `auto` depends on it
-    if state in ("unverified", "no-remote"):
+    offline = state == "unverified" and is_offline_error(info.get("error", ""))
+    if offline:
+        print(f"harness: could not verify that `{branch}` requires the CI check `{name}` "
+              f"(offline or sandboxed: {info['error']}). Rerun `harness check` with network access.")
+    elif state in ("unverified", "no-remote"):
         notes.append(f"could not verify that `{branch}` requires the CI check `{name}`: "
                      f"{info['error']}.")
     elif state == "plan":

@@ -144,6 +144,13 @@ class RequiredCiCheck(unittest.TestCase):
         out, _ = self.run_gate({"rules/branches/main": FileNotFoundError("gh")})
         self.assertIn("gh is not installed", out)
 
+    def test_offline_sandbox_error_does_not_downgrade_auto(self):
+        out, _ = self.run_gate({"rules/branches/main": (
+            1, "", "error connecting to api.github.com\ncheck your internet connection")})
+        self.assertIn("offline or sandboxed", out)
+        self.assertIn("Rerun `harness check` with network access", out)
+        self.assertNotIn("treat merges as `on-request`", out)
+
     def test_missing_workflow_is_reported_even_when_the_branch_requires_it(self):
         out, _ = self.run_gate({"rules/branches/main": ok([{
             "type": "required_status_checks", "ruleset_id": 7,
@@ -258,7 +265,8 @@ class SeededCiFiles(unittest.TestCase):
         root = Path(tmp.name)
         src = root / "harness" / "template"
         for p, text in {".github/workflows/checks.yml": WORKFLOW, "scripts/checks.sh": "x\n",
-                        "AGENTS.md": "rules\n"}.items():
+                        "AGENTS.md": "rules\n",
+                        "PROJECT_CONFIG.md": "- **Required CI check:** `checks`\n"}.items():
             (src / p).parent.mkdir(parents=True, exist_ok=True)
             (src / p).write_text(text)
         repo = root / "repo"
@@ -298,6 +306,13 @@ class SeededCiFiles(unittest.TestCase):
         repo, changed = self.init_in({".github/workflows/checks.yml": own})
         self.assertEqual(own, (repo / ".github/workflows/checks.yml").read_text())
         self.assertFalse((repo / ".harness/base/.github/workflows/checks.yml").exists())
+        self.assertEqual([], changed)
+
+    def test_existing_pr_workflow_skips_seeds_even_after_project_config_added(self):
+        own = "on: pull_request\njobs:\n  ci:\n    runs-on: ubuntu-latest\n"
+        repo, changed = self.init_in({".github/workflows/ci.yml": own})
+        self.assertFalse((repo / ".github/workflows/checks.yml").exists())
+        self.assertFalse((repo / "scripts/checks.sh").exists())
         self.assertEqual([], changed)
 
 
@@ -473,6 +488,85 @@ class HarnessUpdatesPolicy(unittest.TestCase):
 
     def test_approve_opts_out(self):
         self.assertEqual("approve", self.policy("- **Harness updates:** `approve`\n"))
+
+    def test_conflict_message_follows_updates_policy(self):
+        for cfg, expected in (
+            ("- **Harness updates:** `auto`\n", "keeping local edits"),
+            ("- **Harness updates:** `approve`\n", "resolve them with the operator"),
+        ):
+            tmp = tempfile.TemporaryDirectory()
+            self.addCleanup(tmp.cleanup)
+            root = Path(tmp.name)
+            (root / ".harness" / "base").mkdir(parents=True)
+            (root / ".harness" / "base" / "PROJECT_CONFIG.md").write_text("base\n")
+            (root / "PROJECT_CONFIG.md").write_text(cfg + "<<<<<<< local\n")
+            old = os.getcwd()
+            os.chdir(root)
+            self.addCleanup(os.chdir, old)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                harness.report_local()
+            self.assertIn(expected, out.getvalue())
+
+
+class PrWaitScript(unittest.TestCase):
+    SCRIPT = str(Path(__file__).parent.parent / "template/scripts/pr-wait.sh")
+
+    def run_pr_wait(self, args, gh_script):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        bin_dir = Path(tmp.name)
+        for name, body in (("gh", gh_script), ("sleep", "#!/usr/bin/env bash\nexit 0\n")):
+            p = bin_dir / name
+            p.write_text(body)
+            p.chmod(0o755)
+        env = dict(os.environ, PATH=f"{bin_dir}:{os.environ.get('PATH', '')}")
+        return subprocess.run(
+            ["bash", self.SCRIPT, *args],
+            capture_output=True, text=True, env=env, timeout=10,
+        )
+
+    def test_accepts_pr_number_before_squash_flag(self):
+        gh = """#!/usr/bin/env bash
+state_file="$(dirname "$0")/merged"
+if [ "$1" = "pr" ] && [ "$2" = "view" ]; then
+  if [ -f "$state_file" ]; then
+    if [[ "$*" == *mergeCommit* ]]; then echo "abc123"; else echo "MERGED main CLEAN false 0"; fi
+  else
+    echo "OPEN main CLEAN false 0"
+  fi
+elif [ "$1" = "pr" ] && [ "$2" = "merge" ]; then
+  echo "$*" > "$state_file"
+elif [ "$1" = "run" ] && [ "$2" = "list" ]; then
+  echo -e "completed\\tsuccess\\tdeploy\\thttps://example.test/1"
+fi
+"""
+        r = self.run_pr_wait(["166", "--squash"], gh)
+        self.assertEqual(0, r.returncode, r.stderr + r.stdout)
+        self.assertIn("merged abc123", r.stdout)
+
+    def test_rejects_unknown_option(self):
+        r = self.run_pr_wait(["--bogus"], "#!/usr/bin/env bash\nexit 0\n")
+        self.assertEqual(2, r.returncode)
+        self.assertIn("unknown option", r.stderr)
+
+    def test_retries_transient_gh_error(self):
+        gh = """#!/usr/bin/env bash
+count_file="$(dirname "$0")/count"
+c=$(cat "$count_file" 2>/dev/null || echo 0)
+c=$((c + 1)); echo "$c" > "$count_file"
+if [ "$1" = "pr" ] && [ "$2" = "view" ]; then
+  if [ "$c" -eq 1 ]; then
+    echo "GraphQL: Something went wrong" >&2; exit 1
+  fi
+  if [[ "$*" == *mergeCommit* ]]; then echo "def456"; else echo "MERGED main CLEAN false 0"; fi
+elif [ "$1" = "run" ] && [ "$2" = "list" ]; then
+  echo -e "completed\\tsuccess\\tdeploy\\thttps://example.test/2"
+fi
+"""
+        r = self.run_pr_wait(["166"], gh)
+        self.assertEqual(0, r.returncode, r.stderr + r.stdout)
+        self.assertIn("merged def456", r.stdout)
 
 
 if __name__ == "__main__":

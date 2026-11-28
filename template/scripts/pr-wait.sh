@@ -1,29 +1,52 @@
 #!/usr/bin/env bash
 # Waits on the current branch's PR (or the PR number given) until it merges and the merge
-# commit's runs on the base branch (the deploy) finish. With a leading --squash, --merge,
-# or --rebase flag, enables auto-merge (or merges directly when already clean); without a
-# flag, strictly read-only. Exits 1 when the PR can't merge on its own (conflicts, a failed
-# check, closed) or a post-merge run did not succeed.
+# commit's runs on the base branch (the deploy) finish. With --squash, --merge, or --rebase
+# (in any argument position), enables auto-merge (or merges directly when already clean);
+# without a flag, strictly read-only. Exits 1 when the PR can't merge on its own (conflicts,
+# a failed check, closed) or a post-merge run did not succeed, and 2 on invalid arguments.
 set -euo pipefail
 mode=""
-case "${1:-}" in
-  --squash|--merge|--rebase) mode=$1; shift ;;
-esac
-pr=${1:-}
+pr=""
+for arg in "$@"; do
+  case "$arg" in
+    --squash|--merge|--rebase)
+      if [ -n "$mode" ]; then echo "usage: pr-wait.sh [--squash|--merge|--rebase] [pr]" >&2; exit 2; fi
+      mode=$arg ;;
+    -*)
+      echo "unknown option: $arg (usage: pr-wait.sh [--squash|--merge|--rebase] [pr])" >&2; exit 2 ;;
+    *)
+      if [ -n "$pr" ]; then echo "unexpected argument: $arg (usage: pr-wait.sh [--squash|--merge|--rebase] [pr])" >&2; exit 2; fi
+      pr=$arg ;;
+  esac
+done
 idle=0
+errs=0
 while :; do
-  # A gh error (no PR for this branch, network) aborts here with gh's message.
-  out=$(gh pr view ${pr:+"$pr"} --json state,baseRefName,mergeStateStatus,autoMergeRequest,statusCheckRollup --jq '"\(.state) \(.baseRefName) \(.mergeStateStatus) \(.autoMergeRequest != null) \(
-    [(.statusCheckRollup // [])[] | select((.conclusion // .state) | IN("FAILURE","ERROR","TIMED_OUT","ACTION_REQUIRED","STARTUP_FAILURE"))] | length)"')
+  # Retry transient GitHub API errors up to 3 consecutive polls before aborting.
+  if ! out=$(gh pr view ${pr:+"$pr"} --json state,baseRefName,mergeStateStatus,autoMergeRequest,statusCheckRollup --jq '"\(.state) \(.baseRefName) \(.mergeStateStatus) \(.autoMergeRequest != null) \(
+    [(.statusCheckRollup // [])[] | select((.conclusion // .state) | IN("FAILURE","ERROR","TIMED_OUT","ACTION_REQUIRED","STARTUP_FAILURE"))] | length)"'); then
+    errs=$((errs + 1))
+    [ "$errs" -lt 3 ] || exit 1
+    sleep 30
+    continue
+  fi
+  errs=0
   read -r state base merge auto failed <<<"$out"
   case "$state/$merge" in
     MERGED/*)
       sha=$(gh pr view ${pr:+"$pr"} --json mergeCommit --jq .mergeCommit.oid)
       n=0
       settled=0
+      run_errs=0
       while :; do  # runs take a moment to appear; give up after 2 minutes if none do
-        runs=$(gh run list --commit "$sha" --json status,conclusion,name,url \
-          --jq '.[] | "\(.status)\t\(.conclusion)\t\(.name)\t\(.url)"')
+        if ! runs=$(gh run list --commit "$sha" --json status,conclusion,name,url \
+          --jq '.[] | "\(.status)\t\(.conclusion)\t\(.name)\t\(.url)"'); then
+          run_errs=$((run_errs + 1))
+          [ "$run_errs" -lt 3 ] || exit 1
+          sleep 30
+          continue
+        fi
+        run_errs=0
         if [ -z "$runs" ]; then
           n=$((n + 1)); [ "$n" -lt 4 ] || { echo "merged $sha; no run on $base for it"; exit 0; }
         elif ! grep -qv '^completed' <<<"$runs"; then
