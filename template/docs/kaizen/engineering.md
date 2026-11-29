@@ -18,7 +18,8 @@ lasting gain in how fast and safely an agent (or human) can work here.
 - **Verify honestly:** prove the change works; if checks don't cover it,
   name the gap.
 - **Know when to stop:** ask before destructive or hard-to-reverse
-  edits. If nothing clearly clears the bar, change nothing and say why.
+  edits. If no change's gain clearly beats its review cost, change
+  nothing and say why.
 
 ## Report
 State what changed, why it beat the strongest alternatives you skipped,
