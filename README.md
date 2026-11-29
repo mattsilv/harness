@@ -29,6 +29,7 @@ flowchart LR
 | [`template/docs/runtime-adapters/`](template/docs/runtime-adapters/) | Tool-specific instructions; load only the adapter mapped to the active coding agent in project config. | yes |
 | [`template/docs/SECRETS.md`](template/docs/SECRETS.md) | Secret-entry and provider procedures, loaded only for secrets work. | yes |
 | [`template/docs/MAINTENANCE.md`](template/docs/MAINTENANCE.md) | The recurring maintenance audit. | yes |
+| [`template/docs/kaizen/*.md`](template/docs/kaizen/) | One kaizen prompt per category, run by the weekly maintenance item for the categories listed in project config. | yes |
 | [`template/docs/RUNBOOK.md`](template/docs/RUNBOOK.md) | Skeleton for the project's working commands and known vendor errors, read on demand. | yes |
 | [`template/docs/FRONTEND.md`](template/docs/FRONTEND.md) | Optional visual sitemap, committed screenshots, and pre-ship review, enabled in project config. | yes |
 | [`template/docs/CI.md`](template/docs/CI.md) | The required merge check, and a checklist for CI workflows, runner storage, and runner capacity when many agents merge in parallel, read on demand. | yes |

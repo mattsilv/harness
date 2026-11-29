@@ -27,6 +27,8 @@ Defaults and identifiers only; never store secret values here. Every value is a 
 
 - **Harness updates:** `auto`: apply and merge harness updates without asking; `approve` to review each one first.
 
+- **Kaizen:** `engineering`; the categories the weekly kaizen item runs, each a prompt in [docs/kaizen/](docs/kaizen/).
+
 - **Docs:** docs/.
 
 - **Report length:** `150` words for a final report, unless the task asks for more; `none` for no cap.
