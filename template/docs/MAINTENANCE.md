@@ -7,7 +7,7 @@ Audit state lives in the maintenance tracking issue named in PROJECT_CONFIG.md, 
 ## Weekly: last completed 7 or more days ago
 
 - Triage every open issue so none lingers: close ones already done or superseded, linking the evidence; put ones that should wait on hold with the reason; assign the rest to a sprint. Ask the operator about any you can't decide. Report the open-issue count and what changed.
-- Kaizen: have a primary-tier (T2 model) subagent find the one smallest change with the largest gain in speed to ship (CI time, flaky or redundant steps, slow tests, merge friction) and open it as its own PR with before/after timing; if nothing is worth a PR, record that and the item is done. Query CI history in aggregate (about 200 runs at most) and stop if `gh api rate_limit` shows under 1000 remaining.
+- Kaizen: for each category PROJECT_CONFIG.md lists, a primary-tier (T2 model) subagent follows that category's prompt in [kaizen/](kaizen/). It opens an issue labelled `kaizen` and the category, stating the one change and a before/after measure taken before any edit, ships the change as its own PR, and reports in the issue the net lines changed, the measure after, and any feedback on the prompt; a result that lands later (traffic, usage) keeps the issue open until a later pass records it. If nothing is worth a PR, record that and the item is done. Query CI history in aggregate (about 200 runs at most) and stop if `gh api rate_limit` shows under 1000 remaining.
 
 ## Monthly: last completed 30 or more days ago
 
