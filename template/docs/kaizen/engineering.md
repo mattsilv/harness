@@ -9,7 +9,7 @@ lasting gain in how fast and safely an agent (or human) can work here.
 - **One source of truth:** eliminate drift across data, config, schemas,
   and constants.
 - **Faster, truer feedback:** speed up or harden build, test, and
-  verification loops.
+  verification loops. A proven false pass outranks the items above.
 - **Lower surprise:** clearer boundaries, truer names, easier navigation.
 
 ## Guardrails
