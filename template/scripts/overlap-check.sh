@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Lists files this branch (or the paths given as arguments) touches that another open PR or
 # another local worktree is also changing, so sessions coordinate before they conflict.
-# Run before the first edit (with the paths you plan to touch) and again before opening a PR.
+# Run before opening a PR (pass paths only when checking planned files).
 # Read-only; exits 0 on overlap (a prompt to message the other session, not an error) and 2 when
 # the fetch or gh failed, so a sandboxed run never reads as a clean result.
 set -euo pipefail
