@@ -4,4 +4,4 @@ Load only in Claude Code (`CLAUDE.md` imports `@AGENTS.md` and `@docs/runtime-ad
 
 - Wait on `scripts/pr-wait.sh` via `Monitor` or `Bash` `run_in_background` (foreground Bash stops at 10 minutes, `sleep` chains are blocked, and macOS has no `timeout`).
 - In `isolation: "worktree"` subagents, edit files with `Edit`/`Write` (never heredocs or inline `python3`), run each `git` call as a standalone command without `cd` or `-C`, and leave worktree removal and main-checkout fast-forward to the caller (Claude Code locks agent worktrees, so remove finished ones with `git worktree remove -f -f <path>`).
-- For authenticated pages, browser-blocked fetches, or web UI work, delegate to a T3 subagent with Chrome tools instead of asking the operator.
+- For authenticated pages, browser-blocked fetches, or web UI work, use Chrome tools instead of asking the operator, in a T3 subagent when that keeps screenshots out of your context.
