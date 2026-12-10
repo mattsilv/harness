@@ -64,7 +64,7 @@ What one task looks like under the defaults. Each project names its models and e
 1. **Load context.** Read project configuration and only the active coding agent's adapter.
 2. **Define completion.** Record observable acceptance criteria for the authorized task.
 3. **Implement and verify.** Plan and delegate when risk or isolation warrants it. Correct failures without routine continuation prompts; stop at the existing approval, blocker, and failure limits.
-4. **Review and deliver.** Obtain independent review and follow the project's merge policy. A passing result must refer to the candidate revision being delivered.
+4. **Review and deliver.** Obtain independent review, unless the project's review exemption covers the change, and follow the project's merge policy. A passing result must refer to the candidate revision being delivered.
 5. **Stop or hand off.** Finish one verified task. Preserve criteria, revision, evidence, blockers, and next action before handoff. Record unrelated discoveries without starting them.
 
 The shared harness describes required outcomes. An adapter contains only procedures

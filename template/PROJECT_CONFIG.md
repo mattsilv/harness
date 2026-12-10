@@ -16,7 +16,7 @@ Defaults and identifiers only; never store secret values here. Every value is a 
   - **T2, primary model:** Sol in Codex or Opus in Claude Code, medium effort. Runs the session and does the coding and merging.
   - **T3, subagent model:** Luna in Codex or Sonnet in Claude Code, high effort, for research and testing.
     - **PR review:** Terra, extra high effort, in Codex; Sonnet, high effort, in Claude Code.
-      - **Review brief:** The reviewer reads the diff and the code around it, and does not rerun checks that CI runs. It reports only defects worth fixing before merge, in 250 words or fewer. A docs, copy, or config change under about 100 lines with a small blast radius gets a diff-only review. Keep the effort level: lower effort misses defects.
+      - **Review brief:** The reviewer reads the diff and the code around it, and does not rerun checks that CI runs. It reports only defects worth fixing before merge, in 250 words or fewer. Keep the effort level: lower effort misses defects.
   - **Effort levels:** Starting points; their meaning shifts between model generations.
   - **One model available:** Use it for every tier.
 - **Committed sprint:** The open GitHub milestone with the nearest due date.
@@ -28,6 +28,10 @@ Defaults and identifiers only; never store secret values here. Every value is a 
 - **Harness updates:** `auto`: apply and merge harness updates without asking; `approve` to review each one first.
 
 - **Kaizen:** `engineering`; the categories the weekly kaizen item runs, each a prompt in [docs/kaizen/](docs/kaizen/).
+
+- **Review exemption:** `on`: a docs or copy change under about 100 lines needs no independent review once the required CI check passes; `none` reviews every change. Merge policy and Frontend review still apply. Never exempt: agent instruction files, config, CI, and anything under AGENTS.md's approvals; nothing is exempt while **Required CI check** is `none`.
+
+- **Pace:** `thorough`: use the time and tokens the task needs; `fast` to prefer the quickest acceptable result without skipping checks, review, or approvals. Record any real session time or token limit here.
 
 - **Docs:** docs/.
 
