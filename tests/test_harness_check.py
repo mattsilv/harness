@@ -601,6 +601,31 @@ fi
         self.assertEqual(0, r.returncode, r.stderr + r.stdout)
         self.assertIn("merged abc123", r.stdout)
 
+    def test_direct_merge_race_still_checks_deploy(self):
+        gh = """#!/bin/bash
+flag="$(dirname "$0")/merged"
+if [ "$2" = merge ]; then touch "$flag"; echo "Base branch was modified" >&2; exit 1
+elif [ "$1" = run ]; then echo -e "completed\tRESULT\tdeploy"
+elif [[ "$*" == *mergeCommit* ]]; then echo abc
+elif [ ! -f "$flag" ]; then echo "OPEN main CLEAN true 0"
+elif [[ "$*" == *baseRefName* ]]; then echo "MERGED main UNKNOWN false 0"
+else echo MERGED; fi
+"""
+        for result, code in [("success", 0), ("failure", 1)]:
+            with self.subTest(result=result):
+                r = self.run_pr_wait(["--squash", "123"], gh.replace("RESULT", result))
+                self.assertEqual(code, r.returncode, r.stderr + r.stdout)
+                self.assertIn("merged abc", r.stdout)
+
+    def test_failed_direct_merge_stops_if_still_open(self):
+        r = self.run_pr_wait(["--squash"], """#!/bin/bash
+if [ "$2" = merge ]; then echo "permission denied" >&2; exit 1
+elif [[ "$*" == *baseRefName* ]]; then echo "OPEN main CLEAN false 0"
+else echo OPEN; fi
+""")
+        self.assertEqual(1, r.returncode)
+        self.assertEqual(1, r.stderr.count("permission denied"))
+
     def test_rejected_auto_merge_stops_with_reason(self):
         r = self.run_pr_wait(["--squash"], """#!/bin/bash
 if [ "$2" = view ]; then echo "OPEN main BLOCKED false 0"

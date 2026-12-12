@@ -120,10 +120,10 @@ review: keep, confidence medium (claude-fable-5-2, 2026-11-10): operator evidenc
     source: operator, 2026-09
     review: keep, confidence medium (claude-fable-5-2, 2026-11-10): operator request (#38); cheap pointer; self-report
     decision: moved the skill name to PROJECT_CONFIG.md (operator, 2026-09-26); the rule stays. Claude Code only: Codex has no official equivalent, and naming none keeps other runtimes from hunting for it. -->
-  - Check desktop and mobile screenshots for alignment, spacing, clipping, and crowding on every change to layout, styling, or page structure, and fix issues before finishing; copy-only changes need none.
+  - Replay changed interactions from the user’s starting state through the result. For visual changes except copy, check desktop and mobile screenshots. Fix jumps, misalignment, spacing, clipping and crowding.
     <!-- ui-2
-    why: Unknown for the screenshots themselves. Copy-only changes are exempt because a screenshot of changed words catches nothing a diff doesn't, and it slowed small PRs.
-    source: operator, 2026-09
+    why: Still screenshots missed layout jumps during input and failures on restored sessions. Replay exposes what changes between frames. Copy alone rarely needs a visual check.
+    source: operator feedback and interaction tests, 2026-12
     review: keep, confidence medium (claude-fable-5-2, 2026-11-10): captures found wording and layout issues in the reviewed sessions and caused no friction; transcripts; 2026-11-25: named what to look for, because the operator still sent screenshots of uneven padding, misalignment, bad crops, and crowded text in 8 projects (about 19 corrections) after agents had taken the captures -->
 - **Delivery:**
   - Work on a branch and merge via PR when checks pass. Never push directly to the default branch, and never bypass required checks.
