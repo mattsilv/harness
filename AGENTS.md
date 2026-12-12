@@ -27,7 +27,7 @@ uses it; everything else is for maintaining it. These rules apply here, not in p
 - **Public:** no PII, hostnames, secrets, or project specifics anywhere in this repo.
 - **Delivery:** branch and PR; squash-merge when CI passes. Merging publishes to every
   project on its next `check`, and each project still approves `apply`.
-- **Models:** when asked, or 7 or more days after the date here (last run 2026-11-24), a Haiku-class subagent lists the current top Claude, OpenAI, and Gemini models with sources; propose any tier change in `template/PROJECT_CONFIG.md` to the operator before editing, and update the date. A new model generation, or a quarter since the last `REVIEW.md` log row, also triggers `REVIEW.md`; a point release does not.
+- **Models:** when asked, or 7 or more days after the date here (last run 2026-12-11), a Haiku-class subagent lists the current top Claude, OpenAI, and Gemini models with sources; propose any tier change in `template/PROJECT_CONFIG.md` to the operator before editing, and update the date. A new model generation, or a quarter since the last `REVIEW.md` log row, also triggers `REVIEW.md`; a point release does not.
 - **Maintenance (monthly, or when touching these files):** README's file table matches
   the tree; every rule in `template/` has a rationale; no rule is duplicated
   across template files; shared instructions contain no runtime-specific procedures, adapter and provider

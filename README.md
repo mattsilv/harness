@@ -111,12 +111,12 @@ harness audit [n]     # operator-only: how often harness behaviors fired in rece
 - **Baseline:** `.harness/base/<path>` holds the harness text last applied. Commit it.
   `diff` compares harness to harness, so local additions never show as noise.
 - **Updates:** `PROJECT_CONFIG.md` **Harness updates** is `auto` by default (also when the
-  line is missing): `check` tells the agent to `apply`, PR, and merge without asking. With
+  line is missing). Respect task limits and leave the update PR open unless auto-merge is verified. With
   `approve`, the agent shows `diff`, summarizes, and runs `apply` after the operator says yes.
 - **Unset values:** any `PROJECT_CONFIG.md` line still reading "Set during setup" is
   reported every session until answered.
 - **Maintenance:** `check` reads the tracking issue named in `PROJECT_CONFIG.md` (via
-  `gh`, cached 1h) and nags when a weekly or monthly list in `docs/MAINTENANCE.md` is due, with the
+  `gh`, uncached) and nags when a weekly or monthly list in `docs/MAINTENANCE.md` is due, with the
   open-issue count on the weekly one.
 - **CI gate:** `check` confirms a workflow provides the Required CI check and the default
   branch requires it (classic protection or a ruleset, via `gh`), printing the fix when not;
@@ -124,7 +124,10 @@ harness audit [n]     # operator-only: how often harness behaviors fired in rece
   workflow only when no workflow provides the check ([`template/docs/CI.md`](template/docs/CI.md)).
 - **Session start:** run `harness check` from a Claude Code `SessionStart` hook
   (e.g. `git rev-parse --git-dir >/dev/null 2>&1 && harness check || true`), or
-  tell other agents to run it in their global `AGENTS.md`.
+  use the runtime’s global instructions. Verify separately in Claude Code, Codex, agy,
+  and OpenCode CLI where installed. A quiet check is normal, so inspect the tool call or hook log.
+- **Audit:** counts tool inputs from local Claude Code, Codex, agy and OpenCode CLI
+  sessions, up to `n` per runtime (default 15). Hooks may be invisible.
 - **Fork:** set `HARNESS_SYNC_REPO` to your fork's clone URL.
 
 ## Change it

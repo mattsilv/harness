@@ -20,6 +20,7 @@ for arg in "$@"; do
   esac
 done
 idle=0
+merge_errs=0
 errs=0
 while :; do
   # Retry transient GitHub API errors up to 3 consecutive polls before aborting.
@@ -54,7 +55,9 @@ while :; do
             settled=1
           else
             echo "merged $sha; runs on $base:"; echo "$runs"
-            # A cancelled run is usually superseded by a later merge: check the newest run on the base branch.
+            if cut -f2 <<<"$runs" | grep -qx cancelled; then
+              printf 'Cancelled run. Verify whether a newer run superseded it: gh run list --branch %q\n' "$base"
+            fi
             ! cut -f2 <<<"$runs" | grep -qvE '^(success|skipped|neutral)$'; exit
           fi
         fi
@@ -73,7 +76,10 @@ while :; do
       sleep 2
       continue
     elif [ "$auto" = false ]; then
-      gh pr merge ${pr:+"$pr"} --auto "$mode" 2>/dev/null || true
+      if ! gh pr merge ${pr:+"$pr"} --auto "$mode"; then
+        merge_errs=$((merge_errs + 1))
+        [ "$merge_errs" -lt 3 ] || { echo "Auto-merge failed three times. Check PR permissions and repository settings." >&2; exit 1; }
+      else merge_errs=0; fi
     fi
   fi
   # Nothing merges a clean PR without auto-merge; give a just-pushed PR one more poll first.

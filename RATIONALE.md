@@ -111,6 +111,8 @@ The default required check, so every enrolled repo gets one without designing it
 
 ## scripts/pr-wait.sh
 
+Surface auto-merge errors and stop after three failed attempts to avoid silent polling. A cancelled deploy can be superseded, so show where to verify its replacement and still exit unsuccessfully. (local reproduction and transcript review, 2026-12)
+
 Waits on a PR and stops with the fix when it conflicts, a check fails, or it closes. It is the only conflict check: a separate script that reported a conflict before the PR opened was removed because no sampled main session in about 60 across 7 projects ran it; agents fetch and branch from the remote default branch inline, and a conflict that still happens surfaces here. (transcript review, 2026-11) Bare invocation is strictly read-only and stops when a clean PR has auto-merge off on two polls, since nothing would merge it. With `--squash`, `--merge`, or `--rebase` (in any argument position; unknown flags exit 2), it merges directly when `CLEAN`/`HAS_HOOKS` (avoiding "Pull request is in clean status" and working when repo auto-merge is off) and otherwise enables `--auto` once mergeability leaves `UNKNOWN` (avoiding the post-push race). Accepting flags after `[pr]` prevents silent read-only fallback when agents pass `pr-wait.sh <pr> --squash` (two incidents, 2026-11). Transient `gh` API errors are retried up to 3 consecutive polls before aborting (one GraphQL 5xx abort, 2026-11). Superseded `CANCELLED` checks no longer abort the pre-merge wait, and the post-merge loop sleeps once before concluding when poll 0 has no `success` run yet so a fast or path-skipped workflow does not exit before the deploy workflow registers. (transcript review, 2026-11)
 
 ## scripts/overlap-check.sh

@@ -18,11 +18,15 @@ import hashlib
 import json
 import os
 import re
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import time
+from contextlib import closing
+from itertools import islice
 from pathlib import Path
+from urllib.parse import unquote
 
 REPO_URL = os.environ.get("HARNESS_SYNC_REPO", "https://github.com/mattsilv/harness.git")
 TEMPLATE = "template"
@@ -221,7 +225,14 @@ def report_local():
 
 
 def cache_file(name):
-    key = hashlib.sha1(str(Path.cwd().resolve()).encode()).hexdigest()[:12]
+    identity = str(Path.cwd().resolve())
+    if name == "required-check":
+        common = subprocess.run(["git", "rev-parse", "--git-common-dir"], capture_output=True, text=True)
+        remote = subprocess.run(["git", "remote", "get-url", "origin"], capture_output=True, text=True)
+        if common.returncode == remote.returncode == 0:
+            identity = f"{Path(common.stdout.strip()).resolve()}\n{remote.stdout.strip()}"
+        identity += f"\n{os.getenv('GH_REPO', '')}\n{os.getenv('GH_HOST', '')}"
+    key = hashlib.sha1(identity.encode()).hexdigest()[:12]
     return CACHE / f"{name}-{key}.json"
 
 
@@ -334,7 +345,7 @@ def report_ci_gate():
     if name is None:
         if auto:
             print("harness: Required CI check is `none`, so merges skip CI." + on_request)
-        return
+        return False
     branch = default_branch()
     notes = []
     if not workflow_provides(name):
@@ -352,6 +363,7 @@ def report_ci_gate():
     except ValueError:
         cached = False
     auto_merge_off = False
+    auto_merge_checked = cached or not auto
     if cached:
         state, info = "ok", {}
     else:
@@ -359,12 +371,11 @@ def report_ci_gate():
             state, info = branch_requirement(name, branch)
         except Exception as e:
             state, info = "unverified", {"error": str(e)}
-        auto_merge_checked = not auto
         if auto and state not in ("unverified", "no-remote"):
             try:
                 r_status, repo_info, _ = gh_api("repos/{owner}/{repo}")
                 if r_status == 200 and isinstance(repo_info, dict):
-                    auto_merge_checked = True
+                    auto_merge_checked = repo_info.get("allow_auto_merge") is True
                     if repo_info.get("allow_auto_merge") is False:
                         auto_merge_off = True
             except Exception:
@@ -407,6 +418,7 @@ def report_ci_gate():
         print(f"harness: {note}")
     if notes and auto:
         print("harness:" + on_request)
+    return auto and state == "ok" and not notes and auto_merge_checked
 
 
 def default_branch():
@@ -489,17 +501,17 @@ def cmd_check():
         upstream = fetch(CHECK_CACHE_SECONDS)
     except Exception:
         upstream = None  # offline: stay quiet about the harness, still check config
+    report_local()
+    can_merge = report_ci_gate()
     if upstream:
         files = changed(upstream) + [f"{p} (removed from harness)" for p in removed(upstream)]
         if files and updates_policy() == "auto":
-            print(f"harness: harness changed ({versions()}; see CHANGELOG.md in "
-                  f"the harness repo): {', '.join(files)}. Harness updates are `auto`, "
-                  "which is the operator's standing approval: without asking, run "
-                  "`harness apply` on a branch off the default branch (a worktree if "
-                  "this one has other work), commit the result, open a PR, merge it when "
-                  "CI passes without a further independent review, and tell the operator "
-                  "in one line what changed. Ask only about merge conflicts you cannot "
-                  "resolve while keeping local edits.")
+            delivery = "merge after CI passes" if can_merge else "leave the PR open"
+            print(f"harness: harness changed ({versions()}): {', '.join(files)}. "
+                  "Harness updates are `auto`. Within task limits, run `harness apply` "
+                  "on a fresh branch, preserve local edits, open a PR without further review "
+                  f"and {delivery}. Defer on read-only tasks. "
+                  "Report the update in one line.")
         elif files:
             print(f"harness: harness changed ({versions()}; see CHANGELOG.md in "
                   f"the harness repo): {', '.join(files)}. Run "
@@ -507,8 +519,6 @@ def cmd_check():
                   "run `harness apply` only after they approve. Their approval is the "
                   "review: commit the result on a branch, open a PR, and merge per the "
                   "project's merge policy without a further independent review.")
-    report_local()
-    report_ci_gate()
     report_maintenance()
 
 
@@ -610,7 +620,8 @@ def cmd_init():
 
 
 AUDIT_SIGNALS = (
-    ("spawns a subagent", lambda name, blob: name in ("Task", "Agent", "spawn_agent")),
+    ("mentions a harness check in tool input", lambda name, blob: re.search(r"\bharness(?:-sync)?\s+check\b", blob)),
+    ("spawns a subagent", lambda name, blob: name in ("Task", "Agent", "spawn_agent", "invoke_subagent", "task")),
     ("touches PROJECT_CONFIG.md", lambda name, blob: "PROJECT_CONFIG" in blob),
     ("uses a worktree", lambda name, blob: "worktree" in (name + blob).lower()),
     ("creates an issue", lambda name, blob: "gh issue create" in blob),
@@ -634,6 +645,10 @@ def tool_calls(line):
     if not isinstance(obj, dict):
         return []
     calls = []
+    if obj.get("type") == "PLANNER_RESPONSE":  # agy
+        for call in obj.get("tool_calls") or []:
+            if isinstance(call, dict) and isinstance(call.get("name"), str):
+                calls.append((call["name"], json.dumps(call.get("args", {}))))
     message = obj.get("message")
     content = message.get("content") if isinstance(message, dict) else None
     for block in content or []:  # Claude Code
@@ -647,18 +662,44 @@ def tool_calls(line):
     return calls
 
 
-def audit_session(path):
+def audit_calls(calls):
     fired = set()
+    for name, blob in calls:
+        fired.update(label for label, test in AUDIT_SIGNALS if test(name, blob))
+        if len(fired) == len(AUDIT_SIGNALS):
+            break
+    return fired
+
+
+def audit_session(path):
     try:
         with open(path, errors="ignore") as f:
-            for line in f:
-                for name, blob in tool_calls(line):
-                    fired.update(label for label, test in AUDIT_SIGNALS if test(name, blob))
-                if len(fired) == len(AUDIT_SIGNALS):
-                    break
+            return audit_calls(call for line in f for call in tool_calls(line))
     except OSError:
-        pass
-    return fired
+        return set()
+
+
+def agy_sessions(db, root, in_repo):
+    rows = db.execute("SELECT conversation_id, workspace_uris FROM conversation_summaries "
+                      "WHERE nesting_depth = 0 ORDER BY last_modified_time DESC")
+    for sid, workspaces in rows:
+        if not any(in_repo(unquote(uri.removeprefix("file://"))) for uri in json.loads(workspaces)):
+            continue
+        path = root / "brain" / sid / ".system_generated/logs/transcript.jsonl"
+        if re.fullmatch(r"[a-zA-Z0-9-]+", sid) and path.is_file():
+            yield path.stat().st_mtime, audit_session(path)
+
+
+def opencode_sessions(db, _root, in_repo):
+    rows = db.execute("SELECT id, directory, time_updated FROM session "
+                      "WHERE parent_id IS NULL ORDER BY time_updated DESC")
+    for sid, directory, updated in rows:
+        if in_repo(directory):
+            parts = db.execute("SELECT data FROM part WHERE session_id = ?", (sid,))
+            records = (json.loads(data) for (data,) in parts)
+            yield updated / 1000, audit_calls(
+                (part["tool"], json.dumps(part["state"].get("input", {})))
+                for part in records if part.get("type") == "tool")
 
 
 def session_cwd(path):
@@ -702,23 +743,36 @@ def cmd_audit(limit):
                 break
     version = (read(APPLIED) or "?").strip()
     print(f"harness audit: {cwd} (applied harness v{version})")
+
+    def report(source, sessions):
+        if not sessions:
+            return False
+        dates = [datetime.date.fromtimestamp(ts) for ts, _ in sessions]
+        n = len(sessions)
+        print(f"\n{source}: {n} most recent sessions ({min(dates)} to {max(dates)})")
+        for label, _ in AUDIT_SIGNALS:
+            count = sum(label in fired for _, fired in sessions)
+            print(f"  {count:>3}/{n}  {label}")
+        return True
+
     found = False
     for source, files in (("Claude Code", claude), ("Codex", codex)):
-        files = recent(files)[:limit]
-        if not files:
-            continue
-        found = True
-        counts = {label: 0 for label, _ in AUDIT_SIGNALS}
-        for f in files:
-            for label in audit_session(f):
-                counts[label] += 1
-        newest = datetime.date.fromtimestamp(os.path.getmtime(files[0]))
-        oldest = datetime.date.fromtimestamp(os.path.getmtime(files[-1]))
-        print(f"\n{source}: {len(files)} most recent sessions ({oldest} to {newest})")
-        for label, n in counts.items():
-            print(f"  {n:>3}/{len(files)}  {label}")
+        sessions = [(f.stat().st_mtime, audit_session(f)) for f in recent(files)[:limit]]
+        found |= report(source, sessions)
+    data = Path(os.environ.get("XDG_DATA_HOME") or home / ".local/share")
+    for source, path, reader in (
+        ("agy", home / ".gemini/antigravity-cli/conversation_summaries.db", agy_sessions),
+        ("OpenCode", data / "opencode/opencode.db", opencode_sessions),
+    ):
+        if path.is_file():
+            try:
+                with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+                    sessions = list(islice(reader(db, path.parent, in_repo), limit))
+                found |= report(source, sessions)
+            except (sqlite3.Error, OSError, ValueError, TypeError, KeyError, AttributeError) as e:
+                print(f"{source}: cannot read session history ({type(e).__name__})")
     if not found:
-        print("no local Claude Code or Codex sessions found for this repo.")
+        print("no local sessions found for this repo.")
 
 
 def main():

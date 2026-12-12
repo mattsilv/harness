@@ -31,9 +31,9 @@ existing repos; nothing is overwritten.
    unrelated files already in `docs/`, and open a PR. Merge per the merge policy just recorded.
 9. **Verify.** After the PR merges and the operator has approved requiring the check, `harness check` prints nothing. If `docs/README.md` exists, it links the
    pages init created (init names any it doesn't).
-10. **Session hook (once per machine).** If `harness check` doesn't already run at
-    session start, tell the operator the README's "Session start" line. Don't edit
-    global settings unasked.
+10. **Session startup.** Once per runtime on each machine, verify in a fresh session
+    that `harness check` runs and its notices reach the agent (see README, Session start).
+    Report missing setup. Don't edit global settings unasked.
 
 ## Upgrade procedure moves
 
