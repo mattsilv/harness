@@ -72,7 +72,10 @@ while :; do
   if [ "$failed" != 0 ]; then echo "A check failed: gh pr checks $pr"; exit 1; fi
   if [ -n "$mode" ] && [ "$state" = OPEN ] && [ "$merge" != UNKNOWN ]; then
     if [ "$merge" = CLEAN ] || [ "$merge" = HAS_HOOKS ]; then
-      gh pr merge ${pr:+"$pr"} "$mode"
+      if ! gh pr merge ${pr:+"$pr"} "$mode"; then
+        # Auto-merge can win between the status read and our merge attempt.
+        [ "$(gh pr view ${pr:+"$pr"} --json state --jq .state)" = MERGED ] || exit 1
+      fi
       sleep 2
       continue
     elif [ "$auto" = false ]; then
