@@ -8,8 +8,10 @@ lasting gain in how fast and safely an agent (or human) can work here.
   unused dependencies. Prefer subtraction over addition.
 - **One source of truth:** eliminate drift across data, config, schemas,
   and constants.
-- **Faster, truer feedback:** speed up or harden build, test, and
-  verification loops. A proven false pass outranks the items above.
+- **Faster, truer feedback:** review one critical outcome for missed failures,
+  repeated manual checks and slow tests. Automate the riskiest gap at the
+  cheapest reliable layer. Cut a repeat only if another check catches the
+  same failure under the same conditions. A proven false pass comes first.
 - **Lower surprise:** clearer boundaries, truer names, easier navigation.
 
 ## Guardrails
