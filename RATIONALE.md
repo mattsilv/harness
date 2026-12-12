@@ -59,7 +59,7 @@ Loaded in Claude Code via `@docs/runtime-adapters/claude-code.md` in `CLAUDE.md`
 
 ## docs/MAINTENANCE.md
 
-A monthly audit, so docs, branches, and live contracts don't rot between
+A monthly audit, so docs and live contracts don't rot between
 feature work. The interval is a default; monthly replaces an earlier weekly
 default, which was more cadence than a small project needs (operator preference).
 
@@ -67,7 +67,7 @@ Due lists are reported but run only within the authorized task; this prevents ma
 superseded issues, puts others on hold, and assigns the rest to a sprint, and
 reports the open-issue count (`harness check` shows it when the list is due).
 Parallel agents open issues faster than a monthly review of 30-day-old ones
-clears them; the goal is that none lingers unplanned (operator, 2026-09).
+clears them; the goal is that none lingers unplanned (operator, 2026-09). Repo cleanup (inactive, clean worktrees; merged branches; and stale temp or orphan files) moved from monthly to weekly in v65 for the same reason: parallel sessions leave worktrees, branches, and temp files faster than a monthly pass clears them (operator, 2026-12).
 The weekly kaizen item, run on the primary-tier model and delegated only when the session runs another tier or has other work (v64; a subagent was mandatory before, which cost a second context when the session could do the pass itself; operator, 2026-12), ships one small, measured improvement per category each week, because compounding cuts to what a codebase costs to maintain pay back on every later PR. It began (v48) as speed to ship only; v60 widened it to the engineering prompt in `docs/kaizen/`, which ranks less code and one source of truth above speed. One issue per pass, labelled `kaizen`, is the ledger, so no new state file or CLI parsing is needed; net lines plus one fitting before/after measure is the simplest KPI that still shows whether passes help, and the measure is taken before the edit because a trial pass chose its count afterwards and got it wrong. The no-op exit keeps a quiet week from blocking completion, and the rate-limit cap follows analysis subagents exhausting a project's GitHub API quota for about 20 minutes (operator, 2026-11).
 
 `docs/kaizen/` holds one prompt per category so that other kinds of kaizen (traffic growth, UX) can be added as a file each, and `PROJECT_CONFIG.md` lists the ones a project runs, since not every category fits every project. Each prompt states goals and guardrails only and leaves issue, PR, and measurement mechanics to the MAINTENANCE.md item, so it stays free of tool names and each new model generation can shorten it; passes propose prompt changes in their issue and never apply them. Its stop rule compares gain with review cost (v61) because a trial pass on a well-kept repo found the earlier "clears the bar" undefined and "largest gain" pushing it to hunt for something big. A proven false pass (a check that reports success on broken code) outranks the items above it (v62) because every other change relies on the checks: a kaizen run proposed this after it chose to fix a test cache that replayed stale results over deleting dead code, which the list ranks first. The engineering prompt shipped after trial passes in two projects each produced a change worth merging (operator, 2026-11).

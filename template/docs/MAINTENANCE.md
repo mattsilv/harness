@@ -7,6 +7,7 @@ Audit state lives in the maintenance tracking issue named in PROJECT_CONFIG.md, 
 ## Weekly: last completed 7 or more days ago
 
 - Triage every open issue so none lingers: close ones already done or superseded, linking the evidence; put ones that should wait on hold with the reason; assign the rest to a sprint. Ask the operator about any you can't decide. Report the open-issue count and what changed.
+- Clean up the repo: remove only inactive, clean worktrees; merged branches with no unique work, open PR, or protected status; and stale temp or orphan files. Flag uncertain ones.
 - Kaizen: for each category PROJECT_CONFIG.md lists, follow that category's prompt in [kaizen/](kaizen/) on the primary-tier (T2) model, delegating when the session runs another tier or has other work. Open an issue labelled `kaizen` and the category, stating the one change and a before/after measure taken before any edit, ship the change as its own PR, and report in the issue the net lines changed, the measure after, and any feedback on the prompt; a result that lands later (traffic, usage) keeps the issue open until a later pass records it. If nothing is worth a PR, record that and the item is done. Query CI history in aggregate (about 200 runs at most) and stop if `gh api rate_limit` shows under 1000 remaining.
 
 ## Monthly: last completed 30 or more days ago
@@ -14,5 +15,4 @@ Audit state lives in the maintenance tracking issue named in PROJECT_CONFIG.md, 
 - Reconcile docs with current behavior. Review docs changed since the last completed audit (git log) and pare down, dedupe, or merge them so they don't drift. Check every page is linked from docs/README.md; fix orphans and broken links.
 - Consolidate repeated values and definitions into single sources of truth.
 - Pick one area (a folder or feature set) untouched for 4 or more months, confirm with the operator that it is still live and wanted, then propose removing it or the smallest improvement that makes it easier for future agents to work on.
-- Remove only inactive, clean worktrees and merged branches with no unique work, open PR, or protected status. Flag uncertain ones.
 - Re-check live API contracts and auth for integration dependencies.
