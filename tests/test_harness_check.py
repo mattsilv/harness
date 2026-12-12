@@ -181,6 +181,29 @@ class RequiredCiCheck(unittest.TestCase):
         out, _ = self.run_gate(dict(none))
         self.assertIn("could not verify", out)
 
+    def test_linked_worktrees_share_only_the_same_remote_gate(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            repo, other = root / "repo", root / "other"
+            def git(*args):
+                subprocess.run(["git", "-C", repo, *args], check=True, capture_output=True)
+            repo.mkdir()
+            git("init")
+            git("remote", "add", "origin", "one")
+            git("-c", "user.name=test", "-c", "user.email=test@example.test",
+                "commit", "--allow-empty", "-m", "base")
+            git("worktree", "add", "--detach", other)
+            old = os.getcwd()
+            try:
+                os.chdir(repo)
+                key = harness.cache_file("required-check")
+                os.chdir(other)
+                self.assertEqual(key, harness.cache_file("required-check"))
+                git("remote", "set-url", "origin", "two")
+                self.assertNotEqual(key, harness.cache_file("required-check"))
+            finally:
+                os.chdir(old)
+
     def test_only_a_passing_answer_is_cached(self):
         passing = ok([{"type": "required_status_checks", "ruleset_id": 7,
                        "parameters": {"required_status_checks": [{"context": "checks"}]}}])
@@ -427,6 +450,27 @@ class AuditSignals(unittest.TestCase):
         tmp.close()
         return harness.audit_session(Path(tmp.name))
 
+    def test_local_cli_audits_only_count_parent_tool_inputs_in_repo(self):
+        with tempfile.TemporaryDirectory() as folder, contextlib.closing(harness.sqlite3.connect(":memory:")) as db:
+            root = Path(folder)
+            db.executescript("""
+                CREATE TABLE conversation_summaries(conversation_id, workspace_uris, nesting_depth, last_modified_time);
+                INSERT INTO conversation_summaries VALUES ('a', '["file:///my%20repo"]', 0, 1);
+                CREATE TABLE session(id, directory, parent_id, time_updated);
+                INSERT INTO session VALUES ('a','/my repo',NULL,1), ('b','/my repo','a',2), ('c','/other',NULL,3);
+                CREATE TABLE part(session_id, data);
+                INSERT INTO part VALUES ('a','{"type":"text","text":"gh issue create"}'),
+                    ('a','{"type":"tool","tool":"task","state":{"input":{"command":"harness-sync check"},"output":"gh pr create"}}');
+            """)
+            log = root / "brain/a/.system_generated/logs/transcript.jsonl"
+            log.parent.mkdir(parents=True)
+            log.write_text(json.dumps({"type": "PLANNER_RESPONSE", "content": "gh issue create",
+                "tool_calls": [{"name": "invoke_subagent", "args": {"command": "harness check"}}]}))
+            for reader in (harness.agy_sessions, harness.opencode_sessions):
+                rows = list(reader(db, root, lambda path: path == "/my repo"))
+                self.assertEqual(len(rows), 1)
+                self.assertEqual(rows[0][1], {"spawns a subagent", "mentions a harness check in tool input"})
+
     def test_claude_tool_calls_count(self):
         fired = self.session([
             {"cwd": "/repo"},
@@ -480,6 +524,18 @@ class HarnessUpdatesPolicy(unittest.TestCase):
         os.chdir(tmp.name)
         self.addCleanup(os.chdir, old)
         return harness.updates_policy()
+
+    def test_update_merge_requires_verified_auto_policy(self):
+        for verified in (True, False):
+            out = io.StringIO()
+            with mock.patch.object(harness, "STATE", Path(".")), \
+                    mock.patch.object(harness, "fetch", return_value={"new": "change"}), \
+                    mock.patch.object(harness, "report_ci_gate", return_value=verified), \
+                    contextlib.redirect_stdout(out):
+                harness.cmd_check()
+            self.assertIn("Defer on read-only tasks", out.getvalue())
+            self.assertEqual("merge after CI passes" in out.getvalue(), verified)
+            self.assertEqual("leave the PR open" in out.getvalue(), not verified)
 
     def test_defaults_to_auto(self):
         self.assertEqual("auto", self.policy(None))
@@ -544,6 +600,23 @@ fi
         r = self.run_pr_wait(["166", "--squash"], gh)
         self.assertEqual(0, r.returncode, r.stderr + r.stdout)
         self.assertIn("merged abc123", r.stdout)
+
+    def test_rejected_auto_merge_stops_with_reason(self):
+        r = self.run_pr_wait(["--squash"], """#!/bin/bash
+if [ "$2" = view ]; then echo "OPEN main BLOCKED false 0"
+else echo "permission denied" >&2; exit 1; fi
+""")
+        self.assertEqual(1, r.returncode)
+        self.assertEqual(3, r.stderr.count("permission denied"))
+
+    def test_cancelled_deploy_points_to_replacement_and_still_fails(self):
+        r = self.run_pr_wait([], """#!/bin/bash
+if [ "$1" = run ]; then echo -e "completed\tcancelled\tdeploy"
+elif [[ "$*" == *mergeCommit* ]]; then echo abc
+else echo "MERGED trunk CLEAN false 0"; fi
+""")
+        self.assertEqual(1, r.returncode)
+        self.assertIn("gh run list --branch trunk", r.stdout)
 
     def test_rejects_unknown_option(self):
         r = self.run_pr_wait(["--bogus"], "#!/usr/bin/env bash\nexit 0\n")
