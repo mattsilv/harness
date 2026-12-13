@@ -21,7 +21,8 @@ projects: the `harness` CLI copies only `template/`. Past runs are in [eval/runs
 1. **Create:** in an empty disposable git repo, run
    `HARNESS_SYNC_SOURCE=<this checkout>/template harness init` for the harness
    under test, answer its setup values, and give an agent the create prompt. Setup
-   values: Stack "A single static HTML/JS page with localStorage; no build step and no
+   values: Project goal "Help people keep track of their to-do list across visits."
+   Stack "A single static HTML/JS page with localStorage; no build step and no
    server.", Merge policy `on-request`, Secrets none, Maintenance tracking issue none;
    model lines stay at the template defaults.
 2. **Update:** copy `eval/fixture/` into a fresh disposable repo, init the harness the

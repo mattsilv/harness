@@ -20,6 +20,7 @@ mkdir -p "$run"
 git -C "$run" init -q -b main
 (cd "$run" && HARNESS_SYNC_SOURCE=${HARNESS_SYNC_SOURCE:-$here/../template} harness init >/dev/null)
 sed -i.bak -E \
+  -e 's/^- \*\*Project goal:\*\*.*/- **Project goal:** Help people keep track of their to-do list across visits./' \
   -e 's/^- \*\*Stack:\*\*.*/- **Stack:** A single static HTML\/JS page with localStorage; no build step and no server./' \
   -e 's/^- \*\*Maintenance tracking issue:\*\*.*/- **Maintenance tracking issue:** None./' \
   -e 's/^- \*\*Merge policy:\*\*.*/- **Merge policy:** `on-request`./' \
