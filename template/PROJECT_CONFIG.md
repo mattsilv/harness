@@ -1,8 +1,8 @@
 # Project Configuration
 
-Defaults and identifiers only; never store secret values here. Every value is a default unless recorded otherwise.
-
 - **Project goal:** Set during setup. In one sentence, who benefits and what outcome matters?
+
+Defaults and identifiers only; never store secret values here. Every value is a default unless recorded otherwise.
 
 - **Stack:** TypeScript monorepo (frontend and backend), Tailwind CSS.
 - **Design skill:** frontend-design in Claude Code; none for other runtimes.
