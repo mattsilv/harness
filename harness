@@ -31,6 +31,7 @@ from urllib.parse import unquote
 REPO_URL = os.environ.get("HARNESS_SYNC_REPO", "https://github.com/mattsilv/harness.git")
 TEMPLATE = "template"
 UNSET_MARKER = "set during setup"
+V69_GOAL = "- **Project goal:** Set during setup. In one sentence, who benefits and what outcome matters?"
 CONFIG_FILE = "PROJECT_CONFIG.md"
 MAINTENANCE_FILE = Path("docs/MAINTENANCE.md")
 CACHE = Path.home() / ".cache" / "harness-sync"
@@ -189,7 +190,7 @@ def unset_values():
     text = read(Path(CONFIG_FILE)) or ""
     labels = []
     for line in text.splitlines():
-        if UNSET_MARKER in line.lower():
+        if UNSET_MARKER in line.lower() and not line.startswith("- **Project goal:**"):  # optional even on v69
             m = re.search(r"\*\*(.+?):?\*\*", line)
             labels.append(m.group(1).rstrip(":") if m else line.strip("- ").strip())
     return labels
@@ -560,6 +561,11 @@ def cmd_apply(only):
     created = [p for p in files if read(Path(p)) is None]
     for p in files:
         local, base = read(Path(p)), read(BASE / p)
+        # Preserve a project goal already filled in on v69 when its placeholder changes.
+        if p == CONFIG_FILE and V69_GOAL in (base or "") and V69_GOAL not in (local or ""):
+            goal = next((line for line in upstream[p].splitlines() if line.startswith("- **Project goal:**")), None)
+            if goal:
+                base = base.replace(V69_GOAL, goal)
         if local is None or local == base:
             write(Path(p), upstream[p])
             print(f"updated {p}")

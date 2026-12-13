@@ -20,11 +20,11 @@ review: keep, confidence medium (claude-fable-5-2, 2026-11-10): operator evidenc
     why: Guessing merge policy would bring back the conflicting-policy failures behind docs-3. `harness check` repeats the question until it's answered.
     source: design
     review: keep, confidence high (claude-fable-5-2, 2026-11-10): blocks guessing merge policy; enrollment ran cleanly in two new projects; transcripts -->
-- **Goals:** Before work, state a one-sentence task goal linked to the project goal, adding a one-sentence feature goal when relevant. Propose missing goals, clarify conflicts and prioritize steps by expected impact.
+- **Goals:** Infer the task goal and follow available project and feature goals. Ask for one sentence of clarification when useful, without ever delaying work for a goal.
   <!-- goals-1
   why: A shipped change can leave the operator asking what remains because local acceptance criteria lose the larger outcome. A feature goal connects related tasks without forcing every fix into a roadmap.
   source: operator and local session review, 2026-12-13
-  review: new, 2026-12-13. Check whether agents notice conflicting requests and distinguish verified progress from hoped-for impact. -->
+  review: 2026-12-13. The operator wants useful steering without a mandatory prompt or a pause when a goal is missing. -->
 - **Autonomy:**
   - Define observable acceptance criteria for the goal. Implement, verify and correct within scope until criteria and required review pass, then deliver per PROJECT_CONFIG.md. Act on your recommendation and report it; stop only for an approval below, a blocker, a configured limit, or a question whose one-line answer would greatly change the result.
     <!-- autonomy-1
