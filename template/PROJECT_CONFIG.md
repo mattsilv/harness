@@ -1,6 +1,6 @@
 # Project Configuration
 
-- **Project goal:** Set during setup. In one sentence, who benefits and what outcome matters?
+- **Project goal:** Optional. Who benefits and what outcome matters?
 
 Defaults and identifiers only; never store secret values here. Every value is a default unless recorded otherwise.
 

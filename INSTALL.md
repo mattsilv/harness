@@ -16,7 +16,7 @@ existing repos; nothing is overwritten.
 5. **Runtime routing:** confirm the adapter mapping in `PROJECT_CONFIG.md` matches the coding agents in use. Load only the active match. For Claude Code, keep `CLAUDE.md` importing `@AGENTS.md` and `@docs/runtime-adapters/claude-code.md`; do not import other runtimes' adapters.
 6. **Configure.** Ask the operator for every `PROJECT_CONFIG.md` value marked "Set during
    setup", and for any default that doesn't match this repo (stack, secrets project).
-   Propose a one-sentence project goal from existing docs for the operator to confirm.
+   Record a project goal if supplied. Never wait for one.
    Record the answers. Don't guess. If init added `.github/workflows/checks.yml`, add the
    stack's steps per `docs/CI.md`. `harness check` then reports whether the default branch
    requires the check and prints the command; ask the operator before running it (a

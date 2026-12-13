@@ -9,6 +9,16 @@ harness = types.ModuleType("harness")  # load_module() was removed in Python 3.1
 SourceFileLoader("harness", str(Path(__file__).parent.parent / "harness")).exec_module(harness)
 
 
+class OptionalGoals(unittest.TestCase):
+    def test_missing_goal_never_blocks_setup(self):
+        config = (Path(__file__).parent.parent / "template/PROJECT_CONFIG.md").read_text()
+        goal = next(line for line in config.splitlines() if line.startswith("- **Project goal:**"))
+        self.assertNotIn(harness.UNSET_MARKER, goal.lower())
+        for line in (goal, "- **Project goal:** Set during setup.", ""):
+            with mock.patch.object(harness, "read", return_value=line + "\n- **Merge policy:** Set during setup."):
+                self.assertEqual(harness.unset_values(), ["Merge policy"])
+
+
 class ContextSizeWarning(unittest.TestCase):
     def run_in(self, files):
         tmp = tempfile.TemporaryDirectory()
