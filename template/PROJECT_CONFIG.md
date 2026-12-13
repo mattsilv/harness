@@ -2,6 +2,8 @@
 
 Defaults and identifiers only; never store secret values here. Every value is a default unless recorded otherwise.
 
+- **Project goal:** Set during setup. In one sentence, who benefits and what outcome matters?
+
 - **Stack:** TypeScript monorepo (frontend and backend), Tailwind CSS.
 - **Design skill:** frontend-design in Claude Code; none for other runtimes.
 - **Frontend review:** `off`; set to `on` to follow [docs/FRONTEND.md](docs/FRONTEND.md) for frontend changes.

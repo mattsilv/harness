@@ -16,6 +16,7 @@ before projects receive the file, and CI checks every rule has a unique id, a wh
 
 | Rule | Why | Source |
 |---|---|---|
+| Project goal | A shared outcome anchors task and feature decisions across sessions without making each agent guess the project’s purpose. | operator, 2026-12 |
 | Harness updates: `auto` by default | Projects fell behind the harness because every update waited for the operator's approval; the operator made applying automatic and opt-out. Setup lines are separated by blank lines so adding new keys does not trigger adjacent-line 3-way merge conflicts (5 conflicts across 4 repos in 3 days, 2026-11). | operator, 2026-11 |
 | Merge policies: `auto` merges without asking | An agent under `auto` still asked the operator before each merge. | incident, 2026-09 |
 | Merge policies: `auto` turns on auto-merge once required review passes | A subagent waited in a CI poller to merge by hand, stopped, and left a green PR unmerged overnight. "The moment the PR opens" raced the independent review: agents toggled auto-merge off and on, and one PR merged before its review (2026-11). | incident, 2026-09 |

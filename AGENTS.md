@@ -3,6 +3,7 @@
 This repo is the harness itself. Files under `template/` ship to every project that
 uses it; everything else is for maintaining it. These rules apply here, not in projects.
 
+- **Local trace review:** When asked to review local agent sessions, follow [TRACES.md](TRACES.md).
 - **Changing a rule:** edit `template/`, and in the same PR add or update its rationale:
   the comment under it in `template/AGENTS.md` (new rules take the next unused id),
   or its line in `RATIONALE.md` for other files. Before adding a rule, try the REVIEW.md test: would a current
