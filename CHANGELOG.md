@@ -3,6 +3,7 @@
 One line per `VERSION`, newest first: version, date, PR, what changed in `template/`.
 Projects record the version they last applied in `.harness/version`.
 
+- **69** · 2026-12-13 · #102 · Link task and optional feature goals to the project goal and report verified progress. On adoption, set the one-sentence project goal in `PROJECT_CONFIG.md`.
 - **68** · 2026-12-12 · #101 · Review one critical outcome each week for missed failures, repeated manual tests and redundant checks.
 - **67** · 2026-12-12 · #100 · Replay changed interactions from the user’s starting state. Keep watching deployment when auto-merge beats a direct merge.
 - **66** · 2026-12-12 · #99 · `pr-wait.sh` surfaces auto-merge failures, bounds retries and points to replacement runs after cancellation. CLI respects task and CI limits, shares verified CI settings across worktrees and audits agy and OpenCode CLI.

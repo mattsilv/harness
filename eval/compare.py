@@ -114,7 +114,8 @@ def prepare(work, revision, candidate, task, fixture_bytes, helper_bytes):
     install_env = dict(env, HARNESS_SYNC_SOURCE=str(source / 'template'))
     command([sys.executable, source / 'harness', 'init'], cwd=work, env=install_env)
     cfg = work / 'PROJECT_CONFIG.md'
-    values = {'Stack': 'A single static HTML/JS page with localStorage; no build step and no server.',
+    values = {'Project goal': 'Help people keep track of their to-do list across visits.',
+              'Stack': 'A single static HTML/JS page with localStorage; no build step and no server.',
               'Merge policy': '`on-request`.', 'Maintenance tracking issue': 'None.',
               'Secrets': 'None needed.', 'Secrets location': 'None needed.'}
     text = cfg.read_text()

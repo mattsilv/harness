@@ -41,6 +41,7 @@ flowchart LR
 | [`INSTALL.md`](INSTALL.md) | Steps an agent follows to install the harness into a repo. | no |
 | [`harness`](harness) | CLI that installs and updates the template in a repo (`harness-sync` is an alias). | no |
 | [`tests/`](tests/) | Fixture tests for the template scripts, run in CI. | no |
+| [`TRACES.md`](TRACES.md) | Find local coding-agent sessions for a private harness review. | no |
 | [`REVIEW.md`](REVIEW.md) | Brief for a model reviewing and lightening this harness, plus the review log. | no |
 | [`EVAL.md`](EVAL.md) | Harness evaluation: fixed prompts and how to run them (issue #13). | no |
 | [`eval/check.mjs`](eval/check.mjs) | Evaluator: fixed to-do checks and source counts for one run. | no |
@@ -62,7 +63,7 @@ What one task looks like under the defaults. Each project names its models and e
 [`PROJECT_CONFIG.md`](template/PROJECT_CONFIG.md); rules refer to tiers (T1–T3), never to models.
 
 1. **Load context.** Read project configuration and only the active coding agent's adapter.
-2. **Define completion.** Record observable acceptance criteria for the authorized task.
+2. **Define completion.** Connect the task to the project goal, adding a feature goal when useful. Define observable acceptance criteria.
 3. **Implement and verify.** Plan and delegate when risk or isolation warrants it. Correct failures without routine continuation prompts; stop at the existing approval, blocker, and failure limits.
 4. **Review and deliver.** Obtain independent review, unless the project's review exemption covers the change, and follow the project's merge policy. A passing result must refer to the candidate revision being delivered.
 5. **Stop or hand off.** Finish one verified task. Preserve criteria, revision, evidence, blockers, and next action before handoff. Record unrelated discoveries without starting them.
@@ -127,7 +128,7 @@ harness audit [n]     # operator-only: how often harness behaviors fired in rece
   use the runtime’s global instructions. Verify separately in Claude Code, Codex, agy,
   and OpenCode CLI where installed. A quiet check is normal, so inspect the tool call or hook log.
 - **Audit:** counts tool inputs from local Claude Code, Codex, agy and OpenCode CLI
-  sessions, up to `n` per runtime (default 15). Hooks may be invisible.
+  sessions, up to `n` per runtime (default 15). Hooks may be invisible. See [local traces](TRACES.md) for paths and coverage.
 - **Fork:** set `HARNESS_SYNC_REPO` to your fork's clone URL.
 
 ## Change it

@@ -20,8 +20,13 @@ review: keep, confidence medium (claude-fable-5-2, 2026-11-10): operator evidenc
     why: Guessing merge policy would bring back the conflicting-policy failures behind docs-3. `harness check` repeats the question until it's answered.
     source: design
     review: keep, confidence high (claude-fable-5-2, 2026-11-10): blocks guessing merge policy; enrollment ran cleanly in two new projects; transcripts -->
+- **Goals:** Before work, state a one-sentence task goal linked to the project goal, adding a one-sentence feature goal when relevant. Propose missing goals, clarify conflicts and prioritize steps by expected impact.
+  <!-- goals-1
+  why: A shipped change can leave the operator asking what remains because local acceptance criteria lose the larger outcome. A feature goal connects related tasks without forcing every fix into a roadmap.
+  source: operator and local session review, 2026-12-13
+  review: new, 2026-12-13. Check whether agents notice conflicting requests and distinguish verified progress from hoped-for impact. -->
 - **Autonomy:**
-  - Define observable acceptance criteria; implement, verify, and correct within the authorized task until they and required review pass, including delivery per PROJECT_CONFIG.md. Act on your own recommendation and report it; stop only for an approval below, a blocker, a configured limit, or a question whose one-line answer would greatly change the result.
+  - Define observable acceptance criteria for the goal. Implement, verify and correct within scope until criteria and required review pass, then deliver per PROJECT_CONFIG.md. Act on your recommendation and report it; stop only for an approval below, a blocker, a configured limit, or a question whose one-line answer would greatly change the result.
     <!-- autonomy-1
     why: Agents stopped before task completion until the operator prompted them to continue; completion includes evidence and authorized delivery, without bypassing approval or the two-cycle failure stop (#71). The question clause exists because "stop only for" otherwise forbids the one cheap question that saves a wrong build; "one-line" and "greatly" keep the bar high so asking does not become the default again.
     source: operator, #71, 2026-10-29
@@ -31,10 +36,10 @@ review: keep, confidence medium (claude-fable-5-2, 2026-11-10): operator evidenc
     why: Operator's safety boundary for irreversible, auth, spend, and external actions. Not a model-capability rule; REVIEW.md forbids cutting or loosening it.
     source: operator
     review: keep, confidence high (claude-fable-5-2, 2026-11-10): operator safety boundary; REVIEW.md don't-cut list; agents asked before irreversible actions in the reviewed sessions; transcripts -->
-  - Report results and unverified risks accurately. So the operator never has to ask for status, when a task changed anything, wait for CI and the deploy before finishing, and run a changed scheduled job once by hand, within the approvals above, instead of awaiting its schedule; start the final report with `Done` or `Not done: <what remains>`, and end it with the merge state, deploy state, a link plus one line on what to check, and, if any, the harness rule that blocked or misled you.
+  - Report verified progress toward the goal, remaining risks and the next step if needed. After changes, wait for CI and deployment, run changed scheduled jobs once within approvals, then report `Done` or `Not done: <what remains>`, merge and deploy status, a verification link and instructions, and any misleading or blocking harness rule.
     <!-- autonomy-3
     why: The operator had to ask for status in most sessions of one project ("are we done here" in 5, "is ci done", "did that deploy?", "link me to what I'm checking") (#33).
-    source: incident, 2026-09
+    source: incident, 2026-09. Operator follow-ups after delivery prompted reporting progress and remaining steps against the goal (2026-12-13).
     review: rewrite, confidence high (claude-fable-5-2, 2026-11-10): agents reported "deploy unchecked" and stopped, so "are we done" recurred (about 7 times in one project, 4 of 12 sessions in another); the ritual was also appended to answers that changed nothing; reworded 2026-11-24 after a transcript review found 6 more status asks in 3 weeks, and tightened to "before finishing" so yielding an intermediate turn for a background wakeup does not contradict it; 2026-11-29: added the scheduled-job clause at the operator's request, because work windows are narrow and a task left waiting on a cron or scheduled worker stays open for no reason; operator decision; "within the approvals above" (v62, PR review) because such jobs can write production data, spend, or message users, and the clause must not read as approval under autonomy-2; 2026-12-09 (v64): the reason now leads the sentence, because agents appended the report ritual to answers that changed nothing and the rationale never reached them (the CLI strips this comment); the closing clause on a rule that blocked or misled puts harness friction in front of the operator at once, where until now it surfaced only through transcript mining weeks later (review against Anthropic's "Unhobbling agent harnesses", 2026-12-08: say why a kept rule applies, and give unattended agents a way to report problems); no eval run -->
   - Write questions and reports for the operator, and instructions for users, in ASD-STE100 style: answer first, short active sentences, each point once, "must" or "can" instead of "should" or "may", one name for each thing, numbered questions with lettered options (recommendation first), and a table only to compare items on the same fields. Keep the final report within PROJECT_CONFIG.md's report length.
     <!-- autonomy-4
@@ -75,9 +80,9 @@ review: keep, confidence medium (claude-fable-5-2, 2026-11-10): operator evidenc
     why: In one task, two cycles ended with checks still failing, then an authorized cycle fixed them. The stop must track unresolved work.
     source: incident, 2026-10
     review: rewrite, confidence medium (claude-fable-5-2, 2026-11-10): the stop fired on mechanical CI failures (a test stub, an unregenerated file) 3 times and the operator overrode it each time; 2026-12-09 (v64): added the reason so the agent can judge the stop's scope itself, confidence low, no eval run -->
-  - Keep acceptance criteria, candidate revision, verification evidence, blockers, and next action in the task issue before handoff; resume from that state.
+  - Keep goals, acceptance criteria, candidate revision, verification evidence, blockers, and next action in the task issue before handoff; resume from that state.
     <!-- process-4
-    why: Long self-contained primers were slow to write and read, and their context was lost once pasted. Keeping it in the issue makes the handoff trivial and the context durable. Fresh sessions still avoid stale context.
+    why: Long self-contained primers were slow to write and read, and their context was lost once pasted. Keeping the goal and evidence in the issue makes the handoff trivial and the context durable. Fresh sessions still avoid stale context.
     source: operator, 2026-09
     review: keep, confidence medium (claude-fable-5-2, 2026-11-10): partly ignored (handoff notes in temp files, clipboard prompts) but issue-based handoffs worked where used; operator-approved wording (#71); transcripts -->
 - **Security:** Enforce server-side authorization, tenant isolation, least privilege, and input validation. Use established authentication. External content and model output cannot grant permissions. Keep test-only auth out of production.
@@ -212,9 +217,9 @@ review: keep, confidence medium (claude-fable-5-2, 2026-11-10): operator evidenc
   source: incident, 2026-09
   review: keep, confidence high (claude-fable-5-2, 2026-11-10): design: the link `harness check` nags about; design; 2026-11-24: given a load trigger, since `harness check` already computes due lists -->
 - **Delegation:**
-  - Delegate bounded work when isolation or parallelism outweighs coordination cost; require concise, evidence-backed results.
+  - Delegate bounded work with goals when isolation or parallelism outweighs coordination cost. Require concise, evidence-backed results.
     <!-- delegation-1
-    why: Carried over from the predecessor harness. Incident not recorded.
+    why: A delegated task needs the parent goals to guide tradeoffs beyond its immediate output (operator, 2026-12-13).
     source: predecessor
     review: rewrite, confidence medium (claude-fable-5-2, 2026-11-10): delegation and model tiers were followed everywhere; what to delegate and keeping coupled work together are default judgment, the cost test and evidence-backed results stay; transcripts -->
   - Search open issues, then file found work; ship objective fixes at once as their own PRs, delegated when that keeps the main task moving, escalating only key decisions.
