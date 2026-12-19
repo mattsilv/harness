@@ -68,15 +68,40 @@ def strip_comments(text):
 
 def fetch(max_age=0):
     """Map file path -> content for every file under the harness template."""
-    return {p: strip_comments(t) if p.endswith(".md") else t
-            for p, t in fetch_raw(max_age).items()}
+    files = {p: strip_comments(t) if p.endswith(".md") else t
+             for p, t in fetch_raw(max_age).items()}
+    if not files.get("AGENTS.md", "").strip():
+        raise ValueError("template requires a nonempty AGENTS.md")
+    for name, text in files.items():
+        path = Path(name)
+        if (path.is_absolute() or ".." in path.parts or "\0" in text
+                or any(part.lower() in (".git", ".harness") for part in path.parts)
+                or any(f.is_symlink() for f in (path, *path.parents))):
+            raise ValueError(f"invalid template or destination: {name}")
+    return files
+
+
+def local_files(root):
+    # Unlike rglob, iterdir propagates errors for unreadable subdirectories.
+    for path in sorted(root.iterdir()):
+        if path.is_symlink():
+            raise ValueError("template links are unsupported")
+        if path.is_dir():
+            yield from local_files(path)
+        elif path.is_file():
+            yield path
+        else:
+            raise ValueError("expected regular template files")
 
 
 def fetch_raw(max_age):
-    if SOURCE:
+    if SOURCE is not None:
+        if not SOURCE.strip():
+            raise ValueError("empty HARNESS_SYNC_SOURCE")
         root = Path(SOURCE)
-        return {str(f.relative_to(root)): f.read_text()
-                for f in sorted(root.rglob("*")) if f.is_file()}
+        return {str(f.relative_to(root)): f.read_text() for f in local_files(root)}
+    if not REPO_URL.strip():
+        raise ValueError("empty HARNESS_SYNC_REPO")
     fresh = FETCHED.exists() and time.time() - FETCHED.stat().st_mtime < max_age
     if not (CLONE / ".git").exists():
         UPSTREAM_CACHE.mkdir(parents=True, exist_ok=True)
@@ -87,9 +112,16 @@ def fetch_raw(max_age):
     elif not (max_age and fresh):
         git("fetch", "-q", "--depth", "1", "origin", f"+HEAD:{REF}")
         FETCHED.touch()
-    names = git("ls-tree", "-r", "-z", "--name-only", REF, "--", TEMPLATE)
-    return {n.removeprefix(TEMPLATE + "/"): git("show", f"{REF}:{n}")
-            for n in names.split("\0") if n}
+    tree = git("ls-tree", "-r", "-z", REF, "--", TEMPLATE)
+    files = {}
+    for entry in tree.split("\0"):
+        if entry:
+            meta, name = entry.split("\t", 1)
+            mode, kind, oid = meta.split()
+            if mode not in ("100644", "100755") or kind != "blob":
+                raise ValueError("expected regular template files")
+            files[name.removeprefix(TEMPLATE + "/")] = git("cat-file", "blob", oid)
+    return files
 
 
 def upstream_version():
@@ -210,11 +242,15 @@ def report_context_size():
               "into a scoped file beside its code.")
 
 
+def merge_conflicts():
+    return [str(path.relative_to(BASE)) for path in BASE.rglob("*") if path.is_file()
+            and "<<<<<<< local" in (read(path.relative_to(BASE)) or "")]
+
+
 def report_local():
     """Flag unresolved merge conflicts and unset config values."""
     report_context_size()
-    base_files = [f.relative_to(BASE) for f in BASE.rglob("*") if f.is_file()]
-    conflicted = [str(p) for p in base_files if "<<<<<<< local" in (read(p) or "")]
+    conflicted = merge_conflicts()
     if conflicted:
         if updates_policy() == "auto":
             print(f"harness: unresolved merge conflicts in {', '.join(conflicted)}; "
@@ -504,8 +540,9 @@ def cmd_check():
         return
     try:
         upstream = fetch(CHECK_CACHE_SECONDS)
-    except Exception:
-        upstream = None  # offline: stay quiet about the harness, still check config
+    except (ValueError, OSError, subprocess.SubprocessError):
+        print("harness: source invalid or unavailable, skipping update check.")
+        upstream = None
     report_local()
     can_merge = report_ci_gate()
     if upstream:
@@ -539,7 +576,7 @@ def cmd_diff():
             f"a/{p} (last applied)", f"b/{p} (harness now)"))
     for p in removed(upstream):
         print(f"{p}: removed from the harness; `harness apply` deletes it if unmodified.")
-    if not files:
+    if not files and not removed(upstream):
         print("harness: up to date.")
 
 
@@ -554,7 +591,7 @@ def merge(local, base, new):
         r = subprocess.run(["git", "merge-file", "-p", "-L", "local", "-L",
                             "last-applied", "-L", "harness", *paths],
                            capture_output=True, text=True)
-        if r.returncode < 0:
+        if not 0 <= r.returncode <= 127:
             sys.exit(f"git merge-file failed: {r.stderr}")
         return r.stdout, r.returncode
 
@@ -579,8 +616,6 @@ def cmd_apply(only):
             print(f"merged {p}" + (f" with {conflicts} conflict(s); resolve the "
                                    "markers by hand" if conflicts else ""))
         write(BASE / p, upstream[p])
-    if not only or not changed(upstream):
-        write(APPLIED, upstream_version() + "\n")
     for p in ([] if only else removed(upstream)):
         if read(Path(p)) in (None, read(BASE / p)):
             Path(p).unlink(missing_ok=True)
@@ -593,13 +628,18 @@ def cmd_apply(only):
         print("harness: nothing to apply.")
     report_unindexed(created)
     report_local()
-    if any("<<<<<<< local" in (read(Path(p)) or "") for p in upstream):
-        sys.exit(1)  # stop callers (commit/merge chains) until conflicts are resolved
+    if merge_conflicts() or (not only and removed(upstream)):
+        sys.exit("harness: resolve conflicts or pending removals, then rerun apply")
+    if not changed(upstream) and not removed(upstream):
+        write(APPLIED, upstream_version() + "\n")
 
 
 def cmd_init():
     upstream = fetch()
+    if BASE.exists():
+        sys.exit("harness: already initialized, use diff and apply")
     created = []
+    manual = False
     skip = seeds_skipped()
     for p, text in upstream.items():
         if skip and p in SEED_FILES:
@@ -610,10 +650,10 @@ def cmd_init():
             created.append(p)
             print(f"created {p}")
         elif local != text:
+            manual = True
             print(f"{p} already exists: merge the harness version from "
                   f"{BASE / p} into it by hand, removing anything it duplicates.")
         write(BASE / p, text)
-    write(APPLIED, upstream_version() + "\n")
     claude = Path("CLAUDE.md")
     imports = ("@AGENTS.md", "@docs/runtime-adapters/claude-code.md")
     if not claude.exists():
@@ -627,6 +667,10 @@ def cmd_init():
             print(f"CLAUDE.md exists: add {lines} so Claude Code loads the rules and its adapter.")
     report_unindexed(created)
     report_local()
+    if manual or merge_conflicts() or changed(upstream):
+        print("harness: after merging existing files run harness diff and harness apply to finish setup.")
+    else:
+        write(APPLIED, upstream_version() + "\n")
 
 
 AUDIT_SIGNALS = (
@@ -801,6 +845,8 @@ def main():
             cmd_audit(max(1, int(args[1])) if len(args) > 1 and args[1].isdigit() else 15)
         else:
             sys.exit(__doc__)
+    except (OSError, ValueError) as e:
+        sys.exit(f"harness: {e}")
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
         detail = e.stderr.decode() if isinstance(e.stderr, bytes) else e.stderr or ""
         detail = detail.strip()
