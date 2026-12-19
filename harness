@@ -29,14 +29,19 @@ from pathlib import Path
 from urllib.parse import unquote
 
 REPO_URL = os.environ.get("HARNESS_SYNC_REPO", "https://github.com/mattsilv/harness.git")
+# Git resolves relative paths from the caller on clone, but from the clone on fetch.
+if REPO_URL and not re.match(r"^[^/]+:", REPO_URL):
+    REPO_URL = str(Path(REPO_URL).resolve())
 TEMPLATE = "template"
 UNSET_MARKER = "set during setup"
 V69_GOAL = "- **Project goal:** Set during setup. In one sentence, who benefits and what outcome matters?"
 CONFIG_FILE = "PROJECT_CONFIG.md"
 MAINTENANCE_FILE = Path("docs/MAINTENANCE.md")
 CACHE = Path.home() / ".cache" / "harness-sync"
-CLONE = CACHE / "repo"
-FETCHED = CACHE / "fetched"  # mtime = last successful fetch
+# The legacy shared clone can belong to any upstream, even on the first default run.
+UPSTREAM_CACHE = CACHE / "sources" / hashlib.sha256(os.fsencode(REPO_URL)).hexdigest()
+CLONE = UPSTREAM_CACHE / "repo"
+FETCHED = UPSTREAM_CACHE / "fetched"  # mtime = last successful fetch
 REF = "refs/harness/latest"  # the harness default branch as last fetched
 CHECK_CACHE_SECONDS = 3600
 STATE = Path(".harness")
@@ -74,13 +79,12 @@ def fetch_raw(max_age):
                 for f in sorted(root.rglob("*")) if f.is_file()}
     fresh = FETCHED.exists() and time.time() - FETCHED.stat().st_mtime < max_age
     if not (CLONE / ".git").exists():
-        CACHE.mkdir(parents=True, exist_ok=True)
+        UPSTREAM_CACHE.mkdir(parents=True, exist_ok=True)
         subprocess.run(["git", "clone", "-q", "--depth", "1", "--no-checkout", REPO_URL,
                         str(CLONE)], capture_output=True, check=True, timeout=30)
         git("update-ref", REF, "HEAD")
         FETCHED.touch()
     elif not (max_age and fresh):
-        git("remote", "set-url", "origin", REPO_URL)
         git("fetch", "-q", "--depth", "1", "origin", f"+HEAD:{REF}")
         FETCHED.touch()
     names = git("ls-tree", "-r", "-z", "--name-only", REF, "--", TEMPLATE)
