@@ -131,6 +131,74 @@ harness audit [n]     # operator-only: how often harness behaviors fired in rece
   sessions, up to `n` per runtime (default 15). Hooks may be invisible. See [local traces](TRACES.md) for paths and coverage.
 - **Fork:** set `HARNESS_SYNC_REPO` to your fork's clone URL.
 
+## Maintaining an independent organization harness
+
+Maintain a separate Git repository with its own `template/`, `VERSION`, changelog and tags.
+Keep the license notice. Review upstream changes since the last reviewed commit and
+cherry-pick or port only the improvements you want. Keep approval boundaries, secrets
+handling, authorization and verification explicit. Choose your own tools, model tiers,
+reporting style, maintenance cadence and delivery policy. Test the resulting template
+in a scratch project before tagging it. Distribute a reviewed CLI separately. The
+project lock selects template content only.
+
+### Install a reviewed release
+
+Start in the project root with a compatible CLI. Use a credential-free clone URL and
+a release tag or full 40-character commit ID. Authenticate through Git.
+
+```sh
+export HARNESS_SYNC_REPO=https://example.org/team/harness.git
+export HARNESS_SYNC_REF=v1.0.0
+harness diff
+# Review the printed commit and changes before continuing.
+harness init --lock --approve
+unset HARNESS_SYNC_REPO HARNESS_SYNC_REF
+```
+
+`--lock` writes the repository and resolved commit to `.harness/lock.json`.
+`--approve` sets **Harness updates** to `approve` in the project's configuration.
+Either flag works independently. Plain `init` retains the template defaults. Merge
+existing files by hand, then run `harness diff` and, after approval, `harness apply`
+to finish any pending setup. Commit the project files and all of `.harness/`.
+
+### Release an update
+
+1. On a project branch, change only `commit` in the lock to the reviewed release's
+   full Git commit ID. Leave the installed state alone.
+2. Run `harness diff` and review the changes and removals. After approval, run
+   `harness apply` in the same checkout. Commit the result through your review process.
+3. If you apply selected paths, the rest stay pending. Resolve conflicts manually.
+   For a removed file with local edits, remove only its baseline to keep the local
+   copy unmanaged, or remove both copies to accept deletion. Rerun `apply` to finish.
+
+The lock describes the desired release. `.harness/installed.json` records the source
+fingerprint and last completed Git commit and version. `.harness/version` preserves
+the legacy version marker. The per-file baseline may be partly updated during a merge.
+An initial manual merge has no completed release until you finish it.
+
+A fresh checkout uses the committed lock without environment variables. Conflicting
+overrides, a missing previously used lock or a changed source stop installation.
+For an existing untracked installation, verify the original source before the first
+upgrade, add a lock with `repo` and `commit`, set **Harness updates** to `approve`,
+then follow the update steps. Older baselines cannot prove their original source.
+For a deliberate source migration, review a fresh installation on a separate branch
+and reconcile project edits before replacing the old baseline and state together.
+
+### Review and offline behavior
+
+- A successful diff saves the source and exact revision locally for this checkout.
+  A different revision requires a new diff, even under `auto`. In `approve` mode
+  a diff is required before apply. The operator authorizes the command. The CLI
+  cannot verify who reviewed the output.
+- Without a lock, Git follows the default branch unless `HARNESS_SYNC_REF` selects
+  a tag or commit. Checks cache moving refs for one hour. Diff and apply refresh them
+  and fail if unavailable. An exact commit already cached for that source works offline.
+  A new machine needs access to fetch it once.
+- Git releases need a root `VERSION` and a nonempty `template/AGENTS.md`.
+  Use regular text files. Missing or invalid sources stop the sync before removals.
+  `HARNESS_SYNC_SOURCE` previews a local template directory by content. After a
+  preview, rerun diff against the configured Git source before applying.
+
 ## Change it
 
 Open a PR against `template/`. Preview its effect on a project before merging:

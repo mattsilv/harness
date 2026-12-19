@@ -2,7 +2,11 @@
 
 Instructions for a coding agent. The operator only needs to say "Follow INSTALL.md
 in github.com/mattsilv/harness" from inside the target repo. Works for new and
-existing repos; nothing is overwritten.
+existing repos. Plain init preserves existing files.
+
+For an independently released harness, follow [the organization workflow](README.md#maintaining-an-independent-organization-harness)
+instead of steps 1 and 3. Use the organization's reviewed CLI and source. The optional
+`--approve` flag explicitly sets the project update policy, including in an existing configuration.
 
 1. **Get the `harness` CLI.** If `command -v harness` finds nothing:
    `git clone https://github.com/mattsilv/harness ~/gh/harness` (or `git -C ~/gh/harness pull`
@@ -13,6 +17,8 @@ existing repos; nothing is overwritten.
    harness version from `.harness/base/<path>` into it by hand. Keep project-specific
    content; remove anything the harness duplicates. Where they contradict, don't
    choose: list the conflicts for the operator.
+   If setup reports a pending merge, run `harness diff` and, after approval,
+   `harness apply` once the files are reconciled.
 5. **Runtime routing:** confirm the adapter mapping in `PROJECT_CONFIG.md` matches the coding agents in use. Load only the active match. For Claude Code, keep `CLAUDE.md` importing `@AGENTS.md` and `@docs/runtime-adapters/claude-code.md`; do not import other runtimes' adapters.
 6. **Configure.** Ask the operator for every `PROJECT_CONFIG.md` value marked "Set during
    setup", and for any default that doesn't match this repo (stack, secrets project).
