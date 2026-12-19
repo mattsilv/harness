@@ -22,6 +22,7 @@ class UpstreamCache(unittest.TestCase):
         repo = project / "upstream"
         (repo / "template").mkdir(parents=True)
         (repo / "VERSION").write_text(version)
+        (repo / "template" / "AGENTS.md").write_text("rules")
         (repo / "template" / f"rule-{version}.md").write_text(version)
         for args in (["init", "-q"], ["add", "."], ["-c", "user.name=Test",
                      "-c", "user.email=test@example.invalid", "commit", "-qm", "seed"]):
@@ -33,7 +34,7 @@ class UpstreamCache(unittest.TestCase):
         env.pop("HARNESS_SYNC_SOURCE", None)
         output = subprocess.check_output([sys.executable, CLI, "check"], cwd=project,
                                          env=env, text=True)
-        self.assertIn(f"→ v{project.name}): rule-{project.name}.md", output)
+        self.assertIn(f"→ v{project.name}): AGENTS.md, rule-{project.name}.md", output)
 
     def test_switch_within_ttl_and_reuse_first_cache_offline(self):
         a, b = self.project("1"), self.project("2")
