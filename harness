@@ -6,7 +6,7 @@ here. The last applied version of each file is kept in `.harness/base/<path>`,
 so updates are shown as harness-to-harness diffs and applied with a 3-way
 merge that keeps local edits.
 
-  harness init          set up this repo (new or existing)
+  harness init [--lock] [--approve]  set up this repo (new or existing)
   harness check         one-line notice if the harness changed or config is unset
   harness diff          show what the harness changed since the last apply
   harness apply [path]  merge harness changes into local files (auto, or after approval)
@@ -28,23 +28,17 @@ from itertools import islice
 from pathlib import Path
 from urllib.parse import unquote
 
-REPO_URL = os.environ.get("HARNESS_SYNC_REPO", "https://github.com/mattsilv/harness.git")
-# Git resolves relative paths from the caller on clone, but from the clone on fetch.
-if REPO_URL and not re.match(r"^[^/]+:", REPO_URL):
-    REPO_URL = str(Path(REPO_URL).resolve())
+DEFAULT_REPO = "https://github.com/mattsilv/harness.git"
 TEMPLATE = "template"
 UNSET_MARKER = "set during setup"
 V69_GOAL = "- **Project goal:** Set during setup. In one sentence, who benefits and what outcome matters?"
 CONFIG_FILE = "PROJECT_CONFIG.md"
 MAINTENANCE_FILE = Path("docs/MAINTENANCE.md")
 CACHE = Path.home() / ".cache" / "harness-sync"
-# The legacy shared clone can belong to any upstream, even on the first default run.
-UPSTREAM_CACHE = CACHE / "sources" / hashlib.sha256(os.fsencode(REPO_URL)).hexdigest()
-CLONE = UPSTREAM_CACHE / "repo"
-FETCHED = UPSTREAM_CACHE / "fetched"  # mtime = last successful fetch
-REF = "refs/harness/latest"  # the harness default branch as last fetched
 CHECK_CACHE_SECONDS = 3600
 STATE = Path(".harness")
+LOCK = STATE / "lock.json"
+INSTALLED = STATE / "installed.json"
 BASE = STATE / "base"
 APPLIED = STATE / "version"  # harness VERSION last fully applied here
 SOURCE = os.environ.get("HARNESS_SYNC_SOURCE")  # local template dir, to preview a harness branch
@@ -56,29 +50,9 @@ SEED_FILES = (".github/workflows/checks.yml", "scripts/checks.sh")
 GITHUB_ACTIONS_APP_ID = 15368  # binds the required check to GitHub Actions, not any status poster
 
 
-def git(*args):
-    return subprocess.run(["git", "-C", str(CLONE), *args], capture_output=True,
-                          text=True, check=True, timeout=30).stdout
-
-
 def strip_comments(text):
     """Drop maintainer-only comment lines (rule ids and rationale) from Markdown."""
     return re.sub(r"^[ \t]*<!--.*?-->[ \t]*\n", "", text, flags=re.M | re.S)
-
-
-def fetch(max_age=0):
-    """Map file path -> content for every file under the harness template."""
-    files = {p: strip_comments(t) if p.endswith(".md") else t
-             for p, t in fetch_raw(max_age).items()}
-    if not files.get("AGENTS.md", "").strip():
-        raise ValueError("template requires a nonempty AGENTS.md")
-    for name, text in files.items():
-        path = Path(name)
-        if (path.is_absolute() or ".." in path.parts or "\0" in text
-                or any(part.lower() in (".git", ".harness") for part in path.parts)
-                or any(f.is_symlink() for f in (path, *path.parents))):
-            raise ValueError(f"invalid template or destination: {name}")
-    return files
 
 
 def local_files(root):
@@ -94,50 +68,147 @@ def local_files(root):
             raise ValueError("expected regular template files")
 
 
-def fetch_raw(max_age):
+def digest(text):
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def read_lock():
+    lock = json.loads(LOCK.read_text())
+    if (not isinstance(lock, dict) or set(lock) != {"repo", "commit"}
+            or not isinstance(lock["repo"], str) or not isinstance(lock["commit"], str)
+            or not re.fullmatch(r"[0-9a-f]{40}", lock["commit"])):
+        raise ValueError("expected repo and full commit in .harness/lock.json")
+    validate_repo(lock["repo"])
+    return lock
+
+
+def validate_repo(repo):
+    # Only portable Git locations without embedded credentials, or absolute local paths.
+    if not (Path(repo).is_absolute() or re.fullmatch(
+            r"(?:https://|ssh://(?:git@)?|git@)[\w.-]+[:/][\w./-]+", repo)):
+        raise ValueError("lock requires a credential-free Git URL or absolute path")
+
+
+class Release(dict):
+    """Template files and the identity of the single snapshot they came from."""
+
+    def __init__(self, repo, ref, locked):
+        super().__init__()
+        self.repo = repo
+        self.source = digest(("local:" if SOURCE is not None else "git:") + repo)
+        self.locked = locked
+        self.ref = ref
+        self.commit = None
+
+    def revision(self):
+        return self.commit or digest(json.dumps([self.version, self], sort_keys=True))
+
+    def receipt(self):
+        return self.source + " " + self.revision()
+
+    def record(self, complete):
+        state = dict(source=self.source, locked=self.locked, pinned=self.ref != "HEAD")
+        if complete:
+            state.update(commit=self.commit, version=self.version)
+            write(APPLIED, self.version + "\n")
+        write(INSTALLED, json.dumps(state, indent=2) + "\n")
+        if complete:
+            review_file().unlink(missing_ok=True)
+
+
+def fetch(max_age=0, *, preview=False):
+    lock = read_lock() if LOCK.exists() else None
+    repo = os.environ.get("HARNESS_SYNC_REPO", lock["repo"] if lock else DEFAULT_REPO)
+    ref = os.environ.get("HARNESS_SYNC_REF", lock["commit"] if lock else "HEAD")
+    if not repo.strip() or not ref.strip() or repo.startswith("-"):
+        raise ValueError("invalid repository or ref")
+    if not re.match(r"^[^/]+:", repo):
+        repo = str(Path(repo).resolve())
     if SOURCE is not None:
         if not SOURCE.strip():
             raise ValueError("empty HARNESS_SYNC_SOURCE")
-        root = Path(SOURCE)
-        return {str(f.relative_to(root)): f.read_text() for f in local_files(root)}
-    if not REPO_URL.strip():
-        raise ValueError("empty HARNESS_SYNC_REPO")
-    fresh = FETCHED.exists() and time.time() - FETCHED.stat().st_mtime < max_age
-    if not (CLONE / ".git").exists():
-        UPSTREAM_CACHE.mkdir(parents=True, exist_ok=True)
-        subprocess.run(["git", "clone", "-q", "--depth", "1", "--no-checkout", REPO_URL,
-                        str(CLONE)], capture_output=True, check=True, timeout=30)
-        git("update-ref", REF, "HEAD")
-        FETCHED.touch()
-    elif not (max_age and fresh):
-        git("fetch", "-q", "--depth", "1", "origin", f"+HEAD:{REF}")
-        FETCHED.touch()
-    tree = git("ls-tree", "-r", "-z", REF, "--", TEMPLATE)
-    files = {}
+        repo = str(Path(SOURCE).resolve())
+    if lock and not preview and (SOURCE is not None or (repo, ref) != (lock["repo"], lock["commit"])):
+        raise ValueError("source or ref conflicts with .harness/lock.json")
+    release = Release(repo, ref, bool(lock))
+    if INSTALLED.exists() and not preview:
+        state = json.loads(INSTALLED.read_text())
+        if not isinstance(state, dict) or state.get("source") != release.source:
+            raise ValueError("source differs from installed source")
+        if state.get("locked") and not lock:
+            raise ValueError("missing .harness/lock.json")
+        if state.get("pinned") and ref == "HEAD":
+            raise ValueError("missing pinned ref")
+    if SOURCE is not None:
+        if "HARNESS_SYNC_REF" in os.environ and not preview:
+            raise ValueError("a Git ref cannot select a local template")
+        root = Path(repo)
+        release.version = (read(root.parent / "VERSION") or "?").strip()
+        release.update((str(f.relative_to(root)), f.read_text()) for f in local_files(root))
+    else:
+        fetch_git(release, max_age)
+    for name, text in release.items():
+        if name.endswith(".md"):
+            release[name] = strip_comments(text)
+    if (not release.get("AGENTS.md", "").strip() or not release.version
+            or not release.version.isprintable()):
+        raise ValueError("expected a nonempty AGENTS.md and valid release version")
+    for name in list(release) + removed(release):
+        path = Path(name)
+        if (path.is_absolute() or ".." in path.parts or "\0" in release.get(name, "")
+                or any(part.lower() in (".git", ".harness") for part in path.parts)
+                or any(f.is_symlink() for f in (path, *path.parents))):
+            raise ValueError(f"invalid template or destination: {name}")
+    return release
+
+
+def fetch_git(release, max_age):
+    cache = CACHE / "sources" / release.source
+    cache.mkdir(parents=True, exist_ok=True)
+
+    def git(*args):
+        return subprocess.run(["git", "-C", str(cache), *args], capture_output=True,
+                              text=True, check=True, timeout=30).stdout
+
+    if not (cache / "HEAD").exists():
+        git("init", "--bare", "-q")
+    ref = release.ref
+    immutable = bool(re.fullmatch(r"[0-9a-f]{40}", ref))
+    if not immutable and ref != "HEAD":
+        ref = "refs/tags/" + ref.removeprefix("refs/tags/")
+        git("check-ref-format", ref)
+    target = "refs/harness/" + digest(ref)
+    stamp = cache / digest(ref)
+    if immutable:
+        # A previous tag or HEAD fetch may already have supplied this commit.
+        try:
+            cached = git("cat-file", "-t", ref).strip() == "commit"
+        except subprocess.CalledProcessError:
+            cached = False
+    else:
+        cached = stamp.exists() and time.time() - stamp.stat().st_mtime < max_age
+    if not cached:
+        git("fetch", "-q", "--no-tags", "--depth=1", "--", release.repo, f"+{ref}:{target}")
+        stamp.touch()
+    commit = git("rev-parse", "--verify", (ref if immutable else target) + "^{commit}").strip()
+    if immutable and commit != ref:
+        raise ValueError("pin must identify a commit")
+    release.commit = commit
+    release.version = git("show", f"{commit}:VERSION").strip()
+    tree = git("ls-tree", "-r", "-z", commit, "--", TEMPLATE)
     for entry in tree.split("\0"):
         if entry:
             meta, name = entry.split("\t", 1)
             mode, kind, oid = meta.split()
             if mode not in ("100644", "100755") or kind != "blob":
                 raise ValueError("expected regular template files")
-            files[name.removeprefix(TEMPLATE + "/")] = git("cat-file", "blob", oid)
-    return files
+            release[name.removeprefix(TEMPLATE + "/")] = git("cat-file", "blob", oid)
 
 
-def upstream_version():
-    """The harness VERSION number matching what fetch() returned, or "?"."""
-    try:
-        if SOURCE:
-            return (Path(SOURCE).parent / "VERSION").read_text().strip()
-        return git("show", f"{REF}:VERSION").strip()
-    except Exception:
-        return "?"
-
-
-def versions():
+def versions(upstream):
     """"v3 → v4" for messages; the local side is "?" until the first apply."""
     local = (read(APPLIED) or "?").strip()
-    return f"v{local} → v{upstream_version()}"
+    return f"v{local} → v{getattr(upstream, 'version', '?')}"
 
 
 def read(p):
@@ -549,13 +620,13 @@ def cmd_check():
         files = changed(upstream) + [f"{p} (removed from harness)" for p in removed(upstream)]
         if files and updates_policy() == "auto":
             delivery = "merge after CI passes" if can_merge else "leave the PR open"
-            print(f"harness: harness changed ({versions()}): {', '.join(files)}. "
+            print(f"harness: harness changed ({versions(upstream)}): {', '.join(files)}. "
                   "Harness updates are `auto`. Within task limits, run `harness apply` "
                   "on a fresh branch, preserve local edits, open a PR without further review "
                   f"and {delivery}. Defer on read-only tasks. "
                   "Report the update in one line.")
         elif files:
-            print(f"harness: harness changed ({versions()}; see CHANGELOG.md in "
+            print(f"harness: harness changed ({versions(upstream)}; see CHANGELOG.md in "
                   f"the harness repo): {', '.join(files)}. Run "
                   "`harness diff`, summarize the changes for the operator, and "
                   "run `harness apply` only after they approve. Their approval is the "
@@ -564,11 +635,17 @@ def cmd_check():
     report_maintenance()
 
 
+def review_file():
+    # A diff is local to this checkout and never travels in a project commit.
+    return CACHE / "reviews" / digest(str(Path.cwd()))
+
+
 def cmd_diff():
-    upstream = fetch()
+    upstream = fetch(preview=SOURCE is not None)
+    print(f"harness revision {upstream.revision()}")
     files = changed(upstream)
     if files:
-        print(f"harness {versions()}")
+        print(f"harness {versions(upstream)}")
     for p in files:
         old = read(BASE / p) or ""
         sys.stdout.writelines(difflib.unified_diff(
@@ -577,7 +654,9 @@ def cmd_diff():
     for p in removed(upstream):
         print(f"{p}: removed from the harness; `harness apply` deletes it if unmodified.")
     if not files and not removed(upstream):
-        print("harness: up to date.")
+        print("harness: up to date." if not merge_conflicts() else "harness: unresolved conflicts.")
+    sys.stdout.flush()
+    write(review_file(), upstream.receipt())
 
 
 def merge(local, base, new):
@@ -596,8 +675,19 @@ def merge(local, base, new):
         return r.stdout, r.returncode
 
 
+def require_review(upstream, required=False):
+    reviewed = read(review_file())
+    if (reviewed is not None or required) and reviewed != upstream.receipt():
+        sys.exit("harness: run harness diff and review this exact revision before applying")
+
+
 def cmd_apply(only):
     upstream = fetch()
+    require_review(upstream, updates_policy() == "approve")
+    if merge_conflicts():
+        sys.exit("harness: resolve existing merge conflicts before applying")
+    if not INSTALLED.exists():
+        upstream.record(False)
     files = [p for p in changed(upstream) if not only or p in only]
     created = [p for p in files if read(Path(p)) is None]
     for p in files:
@@ -631,13 +721,22 @@ def cmd_apply(only):
     if merge_conflicts() or (not only and removed(upstream)):
         sys.exit("harness: resolve conflicts or pending removals, then rerun apply")
     if not changed(upstream) and not removed(upstream):
-        write(APPLIED, upstream_version() + "\n")
+        upstream.record(True)
 
 
-def cmd_init():
+def cmd_init(lock=False, approve=False):
     upstream = fetch()
     if BASE.exists():
         sys.exit("harness: already initialized, use diff and apply")
+    require_review(upstream)
+    if lock:
+        if not upstream.commit:
+            sys.exit("harness: --lock requires a Git repository")
+        validate_repo(upstream.repo)
+        write(LOCK, json.dumps({"repo": upstream.repo, "commit": upstream.commit}, indent=2) + "\n")
+        upstream.locked = True
+        upstream.ref = upstream.commit
+    upstream.record(False)
     created = []
     manual = False
     skip = seeds_skipped()
@@ -654,6 +753,12 @@ def cmd_init():
             print(f"{p} already exists: merge the harness version from "
                   f"{BASE / p} into it by hand, removing anything it duplicates.")
         write(BASE / p, text)
+    if approve:
+        config = Path(CONFIG_FILE)
+        text = read(config) or ""
+        policy = "**Harness updates:** `approve`"
+        text, count = re.subn(r"\*\*Harness updates:\*\*.*", policy, text)
+        write(config, text if count else text + "\n- " + policy + "\n")
     claude = Path("CLAUDE.md")
     imports = ("@AGENTS.md", "@docs/runtime-adapters/claude-code.md")
     if not claude.exists():
@@ -670,7 +775,7 @@ def cmd_init():
     if manual or merge_conflicts() or changed(upstream):
         print("harness: after merging existing files run harness diff and harness apply to finish setup.")
     else:
-        write(APPLIED, upstream_version() + "\n")
+        upstream.record(True)
 
 
 AUDIT_SIGNALS = (
@@ -840,19 +945,18 @@ def main():
         elif cmd == "apply":
             cmd_apply(set(args[1:]))
         elif cmd == "init":
-            cmd_init()
+            if set(args[1:]) - {"--approve", "--lock"}:
+                sys.exit(__doc__)
+            cmd_init("--lock" in args, "--approve" in args)
         elif cmd == "audit":
             cmd_audit(max(1, int(args[1])) if len(args) > 1 and args[1].isdigit() else 15)
         else:
             sys.exit(__doc__)
     except (OSError, ValueError) as e:
         sys.exit(f"harness: {e}")
-    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
-        detail = e.stderr.decode() if isinstance(e.stderr, bytes) else e.stderr or ""
-        detail = detail.strip()
-        sys.exit(f"harness: `{' '.join(map(str, e.cmd))}` failed"
-                 f"{': ' + detail if detail else ''}. Check the network and retry; "
-                 f"if it persists, delete {CLONE} to re-clone.")
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+        # Git diagnostics and command arguments may contain repository credentials.
+        sys.exit("harness: Git operation failed. Check the repository, revision and network.")
 
 
 if __name__ == "__main__":

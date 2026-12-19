@@ -32,6 +32,7 @@ class UpstreamCache(unittest.TestCase):
     def check(self, project, source):
         env = dict(os.environ, HOME=str(self.home), HARNESS_SYNC_REPO=str(source))
         env.pop("HARNESS_SYNC_SOURCE", None)
+        env.pop("HARNESS_SYNC_REF", None)
         output = subprocess.check_output([sys.executable, CLI, "check"], cwd=project,
                                          env=env, text=True)
         self.assertIn(f"→ v{project.name}): AGENTS.md, rule-{project.name}.md", output)
