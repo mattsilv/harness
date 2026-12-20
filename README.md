@@ -52,6 +52,7 @@ flowchart LR
 | [`eval/fixture/`](eval/fixture/) | Baseline to-do app that the update task starts from. | no |
 | [`eval/runs/`](eval/runs/) | Saved evaluation notes, checks, usage, diffs, and screenshots. | no |
 | [`eval/results.jsonl`](eval/results.jsonl) | One evaluator record per stored run. | no |
+| [`eval/codemap/`](eval/codemap/) | Trial of a hand-written `docs/ARCHITECTURE.md` code map: protocol, candidate template change, and the A/B runner. | no |
 | [`RATIONALE.md`](RATIONALE.md) | Why each rule outside `template/AGENTS.md` exists; AGENTS.md rules carry theirs inline. | no |
 | [`AGENTS.md`](AGENTS.md), [`CLAUDE.md`](CLAUDE.md) | Rules for agents working on this repo itself. | no |
 | [`.github/workflows/budget.yml`](.github/workflows/budget.yml) | CI word budget for `template/AGENTS.md`. | no |
