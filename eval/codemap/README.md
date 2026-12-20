@@ -71,3 +71,9 @@ python3 eval/codemap/trial.py report --out <dir>/run-1
 ```
 
 A rerun skips recorded runs. Each run has a cost cap (`--budget`, default 3 USD).
+
+## Results
+
+| Date | Repo | Model | Arms (mean F1 / total tokens / seconds over 5 tasks) | Verdict |
+| --- | --- | --- | --- | --- |
+| 2026-12-20 | One private TypeScript Worker repo, about 440 source files, which already had a generated per-area code table | Opus, medium effort | no map 0.68 / 167,804 / 25; `ARCHITECTURE.md` only 0.65 / 178,876 / 28; generated table only 0.61 / 223,743 / 33; both 0.65 / 206,068 / 30 | No rollout. No map arm beat the no-map baseline on any measure; differences are within noise for five tasks and one run each. With both maps present, no session opened `ARCHITECTURE.md`; alone, 3 of 5 did. 20 runs cost 5.29 USD. |
