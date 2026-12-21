@@ -3,6 +3,7 @@
 One line per `VERSION`, newest first: version, date, PR, what changed in `template/`.
 Projects record the version they last applied in `.harness/version`.
 
+- **71** · 2026-12-20 · #PR · Add `docs/languages/swift.md`: boot one simulator per task, limit it to one hour, shut it down at the end.
 - **70** · 2026-12-13 · #103 · Goals are optional. Infer the task goal and ask for a sentence when useful without waiting for an answer.
 - **69** · 2026-12-13 · #102 · Link task and optional feature goals to the project goal and report verified progress. On adoption, set the one-sentence project goal in `PROJECT_CONFIG.md`.
 - **68** · 2026-12-12 · #101 · Review one critical outcome each week for missed failures, repeated manual tests and redundant checks.
