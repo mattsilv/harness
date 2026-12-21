@@ -120,6 +120,12 @@ A direct merge can lose a race to auto-merge. Check that the PR actually merged 
 
 Lists the files this branch, or the given paths, share with other open PRs and local worktrees, so parallel sessions agree on an order before they conflict. It exits 0 on overlap, because an overlap needs a conversation, not a failure, and 2 when the fetch or `gh` failed: sandboxed runs printed "ok" with both sources unread. Clean local worktrees whose tip commit is older than 24 hours are skipped to avoid stale false positives (open PRs are still reported by `gh pr list`). It came from a project where 12 PRs in 7 days conflicted after parallel edits to the same files. (incident, 2026-10; transcript review, 2026-11)
 
+## docs/languages/swift.md
+
+| Rule | Why | Source |
+|---|---|---|
+| Boot one simulator and test against its id; one-hour shutdown timer; shut down at task end, never `shutdown all` | Test runs left several iOS simulators booted for hours, and each cold boot crashed a system process and opened a crash dialog on the host. `xcodebuild` boots its own device when given only a name, so the agent boots one explicitly and owns its lifetime. The timer covers sessions that end without cleanup; `shutdown all` would stop parallel sessions' devices. | incident, 2026-12 |
+
 ## docs/languages/typescript.md
 
 | Rule | Why | Source |
