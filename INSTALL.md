@@ -41,6 +41,17 @@ instead of steps 1 and 3. Use the organization's reviewed CLI and source. The op
 10. **Session startup.** Once per runtime on each machine, verify in a fresh session
     that `harness check` runs and its notices reach the agent (see README, Session start).
     Report missing setup. Don't edit global settings unasked.
+11. **Cloud sessions (Claude Code on the web and Projects), if used.** The CLI on your machine
+    is not there. Give the operator these lines for the cloud environment's setup script:
+
+    ```bash
+    git clone -q --depth 1 https://github.com/mattsilv/harness /opt/harness
+    ln -sf /opt/harness/harness /usr/local/bin/harness
+    ```
+
+    A single-repository session runs a `SessionStart` hook from the repo's `.claude/settings.json`.
+    Project threads run no repository hooks, so also ask the operator to add "Run `harness check`
+    at the start of repository work" to the project's instructions.
 
 ## Upgrade procedure moves
 

@@ -54,7 +54,7 @@ flowchart LR
 | [`eval/results.jsonl`](eval/results.jsonl) | One evaluator record per stored run. | no |
 | [`RATIONALE.md`](RATIONALE.md) | Why each rule outside `template/AGENTS.md` exists; AGENTS.md rules carry theirs inline. | no |
 | [`AGENTS.md`](AGENTS.md), [`CLAUDE.md`](CLAUDE.md) | Rules for agents working on this repo itself. | no |
-| [`.github/workflows/budget.yml`](.github/workflows/budget.yml) | CI word budget for `template/AGENTS.md`. | no |
+| [`.github/workflows/budget.yml`](.github/workflows/budget.yml) | CI word budgets for `template/AGENTS.md` and `template/PROJECT_CONFIG.md`, fixture tests, and the version check. | no |
 | [`LICENSE`](LICENSE) | MIT. | no |
 
 ## Default operating procedure
@@ -112,7 +112,8 @@ harness audit [n]     # operator-only: how often harness behaviors fired in rece
 - **Baseline:** `.harness/base/<path>` holds the harness text last applied. Commit it.
   `diff` compares harness to harness, so local additions never show as noise.
 - **Updates:** `PROJECT_CONFIG.md` **Harness updates** is `auto` by default (also when the
-  line is missing). Respect task limits and leave the update PR open unless auto-merge is verified. With
+  line is missing), at most once every 7 days: `check` stays quiet in between unless a missed release's
+  `CHANGELOG.md` line starts with `Urgent:`, and `harness apply` works at any time. Respect task limits and leave the update PR open unless auto-merge is verified. With
   `approve`, the agent shows `diff`, summarizes, and runs `apply` after the operator says yes.
 - **Unset values:** any `PROJECT_CONFIG.md` line still reading "Set during setup" is
   reported every session until answered.

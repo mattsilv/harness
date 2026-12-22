@@ -417,13 +417,17 @@ class MaintenanceStatus(unittest.TestCase):
         old = os.getcwd()
         os.chdir(root)
         self.addCleanup(os.chdir, old)
-        replies = iter(json.dumps({"number": 1, "labels": [], "body": b}) for b in bodies)
+        replies = iter(b if isinstance(b, int) else json.dumps({"number": 1, "labels": [], "body": b})
+                       for b in bodies)  # an int is a failing gh exit code
         calls = []
 
         def fake_run(cmd, **kw):
             if cmd[0] == "gh":
                 calls.append(cmd)
-                return subprocess.CompletedProcess(cmd, 0, next(replies), "")
+                reply = next(replies)
+                if isinstance(reply, int):
+                    return subprocess.CompletedProcess(cmd, reply, "", "HTTP 403")
+                return subprocess.CompletedProcess(cmd, 0, reply, "")
             return subprocess.CompletedProcess(cmd, 0, "2020-01-01\n", "")
 
         outs = []
@@ -450,6 +454,12 @@ class MaintenanceStatus(unittest.TestCase):
         self.assertIn("daily maintenance due (last completed: 2020-01-01", outs[0])
         self.assertEqual("", outs[1])
         self.assertEqual(2, len(calls), "the status edit must be read, not served from cache")
+        self.assertEqual({("gh", "api", "repos/{owner}/{repo}/issues/1")}, {tuple(c) for c in calls})
+
+    def test_unreadable_issue_is_reported_and_empty_body_is_due(self):
+        outs, _ = self.run_checks([1, None])
+        self.assertIn("could not read the maintenance tracking issue", outs[0])
+        self.assertIn("daily maintenance due (last completed: never", outs[1])
 
 
 class AuditSignals(unittest.TestCase):
@@ -541,6 +551,7 @@ class HarnessUpdatesPolicy(unittest.TestCase):
             with mock.patch.object(harness, "STATE", Path(".")), \
                     mock.patch.object(harness, "fetch", return_value={"new": "change"}), \
                     mock.patch.object(harness, "report_ci_gate", return_value=verified), \
+                    mock.patch.object(harness, "update_deferred", return_value=False), \
                     contextlib.redirect_stdout(out):
                 harness.cmd_check()
             self.assertIn("Defer on read-only tasks", out.getvalue())
@@ -587,69 +598,122 @@ class PrWaitScript(unittest.TestCase):
             p.write_text(body)
             p.chmod(0o755)
         env = dict(os.environ, PATH=f"{bin_dir}:{os.environ.get('PATH', '')}")
-        return subprocess.run(
+        r = subprocess.run(
             ["bash", self.SCRIPT, *args],
             capture_output=True, text=True, env=env, timeout=10,
         )
+        r.bin_dir = bin_dir
+        return r
+
+    # A stub `gh` backed by files beside it: `pr` holds what the PR read prints, `checks` the
+    # failed check names, `runs` the post-merge runs. $MERGE and $REST_MERGE act as the merges.
+    GH = """#!/usr/bin/env bash
+cd "$(dirname "$0")"; echo "$*" >> calls
+merged() { echo "MERGED main UNKNOWN false false head1 abc123" > pr; }
+blocked() { echo "HTTP 403: GitHub GraphQL is not available from this session" >&2; exit 1; }
+denied() { echo "permission denied" >&2; exit 1; }
+case "$*" in
+  "pr merge"*) MERGE ;;
+  *"-X PUT"*/merge*) REST_MERGE ;;
+  "run list"*) echo -e "completed\\tRESULT\\tdeploy" ;;
+  *"-X GET"*/pulls*) echo "166 feature" ;;
+  */check-runs*completed*) echo RUNNING ;;
+  */check-runs*) cat checks 2>/dev/null || true ;;
+  */status*) ;;
+  *"/pulls/166 "*) cat pr; [ ! -f next ] || mv next pr ;;
+  *) echo "unexpected: $*" >&2; exit 1 ;;
+esac
+"""
+
+    def wait(self, *args, pr="OPEN main CLEAN false false head1 test1", then=None, checks="",
+             merge="merged", rest_merge="denied", result="success", running=""):
+        """Run the script against GH; returns (completed process, gh calls)."""
+        setup = "".join(f"[ -f {name}.set ] || {{ echo '{text}' > {name}; touch {name}.set; }}\n"
+                        for name, text in (("pr", pr), ("next", then), ("checks", checks)) if text)
+        gh = (self.GH.replace("REST_MERGE", rest_merge)
+              .replace("MERGE ;;", merge + " ;;").replace("RESULT", result).replace("echo RUNNING", f"printf '%s' '{running}'")
+              .replace("merged() {", setup + "merged() {", 1))
+        r = self.run_pr_wait(args, gh)
+        return r, (Path(r.bin_dir) / "calls").read_text().splitlines()
 
     def test_accepts_pr_number_before_squash_flag(self):
-        gh = """#!/usr/bin/env bash
-state_file="$(dirname "$0")/merged"
-if [ "$1" = "pr" ] && [ "$2" = "view" ]; then
-  if [ -f "$state_file" ]; then
-    if [[ "$*" == *mergeCommit* ]]; then echo "abc123"; else echo "MERGED main CLEAN false 0"; fi
-  else
-    echo "OPEN main CLEAN false 0"
-  fi
-elif [ "$1" = "pr" ] && [ "$2" = "merge" ]; then
-  echo "$*" > "$state_file"
-elif [ "$1" = "run" ] && [ "$2" = "list" ]; then
-  echo -e "completed\\tsuccess\\tdeploy\\thttps://example.test/1"
-fi
-"""
-        r = self.run_pr_wait(["166", "--squash"], gh)
+        r, calls = self.wait("166", "--squash")
         self.assertEqual(0, r.returncode, r.stderr + r.stdout)
         self.assertIn("merged abc123", r.stdout)
+        self.assertIn("pr merge 166 --squash", calls)
+
+    def test_finds_the_pr_from_a_branch(self):
+        r, calls = self.wait("feature", pr="MERGED main UNKNOWN false false head1 abc123")
+        self.assertEqual(0, r.returncode, r.stderr + r.stdout)
+        self.assertIn("head={owner}:feature", calls[0])
+
+    def test_never_acts_on_another_branchs_pr(self):
+        r, calls = self.wait("other", "--squash")
+        self.assertEqual(1, r.returncode)
+        self.assertIn("no PR found for branch other", r.stderr)
+        self.assertEqual(1, len(calls))
+
+    def test_detached_head_needs_a_pr_number(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        git = ["git", "-C", tmp.name, "-c", "user.name=T", "-c", "user.email=t@example.invalid"]
+        for args in (["init", "-q"], ["commit", "-q", "--allow-empty", "-m", "x"], ["checkout", "-q", "--detach"]):
+            subprocess.run(git + args, check=True, capture_output=True)
+        r = subprocess.run(["bash", self.SCRIPT, "--squash"], cwd=tmp.name, capture_output=True, text=True, timeout=10)
+        self.assertEqual(2, r.returncode)
+        self.assertIn("detached HEAD", r.stderr)
 
     def test_direct_merge_race_still_checks_deploy(self):
-        gh = """#!/bin/bash
-flag="$(dirname "$0")/merged"
-if [ "$2" = merge ]; then touch "$flag"; echo "Base branch was modified" >&2; exit 1
-elif [ "$1" = run ]; then echo -e "completed\tRESULT\tdeploy"
-elif [[ "$*" == *mergeCommit* ]]; then echo abc
-elif [ ! -f "$flag" ]; then echo "OPEN main CLEAN true 0"
-elif [[ "$*" == *baseRefName* ]]; then echo "MERGED main UNKNOWN false 0"
-else echo MERGED; fi
-"""
         for result, code in [("success", 0), ("failure", 1)]:
             with self.subTest(result=result):
-                r = self.run_pr_wait(["--squash", "123"], gh.replace("RESULT", result))
+                r, _ = self.wait("--squash", "166", merge="merged; denied", result=result)
                 self.assertEqual(code, r.returncode, r.stderr + r.stdout)
-                self.assertIn("merged abc", r.stdout)
+                self.assertIn("merged abc123", r.stdout)
 
     def test_failed_direct_merge_stops_if_still_open(self):
-        r = self.run_pr_wait(["--squash"], """#!/bin/bash
-if [ "$2" = merge ]; then echo "permission denied" >&2; exit 1
-elif [[ "$*" == *baseRefName* ]]; then echo "OPEN main CLEAN false 0"
-else echo OPEN; fi
-""")
+        r, calls = self.wait("--squash", "166", merge="denied")
         self.assertEqual(1, r.returncode)
         self.assertEqual(1, r.stderr.count("permission denied"))
+        self.assertFalse([c for c in calls if "PUT" in c], "only a GraphQL block may use the REST merge")
 
     def test_rejected_auto_merge_stops_with_reason(self):
-        r = self.run_pr_wait(["--squash"], """#!/bin/bash
-if [ "$2" = view ]; then echo "OPEN main BLOCKED false 0"
-else echo "permission denied" >&2; exit 1; fi
-""")
+        r, _ = self.wait("--squash", "166", pr="OPEN main BLOCKED false false head1 test1", merge="denied")
         self.assertEqual(1, r.returncode)
         self.assertEqual(3, r.stderr.count("permission denied"))
 
+    def test_blocked_graphql_waits_then_merges_the_checked_commit_over_rest(self):
+        r, calls = self.wait("--squash", "166", pr="OPEN main BLOCKED false false head0 test1",
+                             then="OPEN main CLEAN false false head1 test1",
+                             merge="blocked", rest_merge="merged")
+        self.assertEqual(0, r.returncode, r.stderr + r.stdout)
+        self.assertIn("merges the PR once it is clean", r.stdout)
+        put = [c for c in calls if "PUT" in c]
+        self.assertEqual(1, len(put))
+        self.assertIn("merge_method=squash -f sha=head1", put[0])
+
+    def test_blocked_graphql_stops_when_an_optional_check_ends_without_passing(self):
+        pr = "OPEN main UNSTABLE false false head1 test1"
+        r, calls = self.wait("--squash", "166", pr=pr, merge="blocked")
+        self.assertEqual(1, r.returncode, r.stderr + r.stdout)
+        self.assertIn("optional check ended without passing", r.stdout)
+        self.assertFalse([c for c in calls if "PUT" in c])
+        r, _ = self.wait("--squash", "166", pr=pr, then="OPEN main CLEAN false false head1 test1",
+                         merge="blocked", rest_merge="merged", running="lint")
+        self.assertEqual(0, r.returncode, "a running check is still worth waiting for")
+
+    def test_failed_check_is_named(self):
+        r, calls = self.wait("--squash", "166", checks="lint")
+        self.assertEqual(1, r.returncode)
+        self.assertIn("A check failed on PR 166: lint", r.stdout)
+        self.assertFalse([c for c in calls if "merge" in c.split()[:2]])
+
+    def test_draft_stops_instead_of_waiting_forever(self):
+        r, _ = self.wait("166", pr="OPEN main DRAFT false true head1 test1")
+        self.assertEqual(1, r.returncode)
+        self.assertIn("draft", r.stdout)
+
     def test_cancelled_deploy_points_to_replacement_and_still_fails(self):
-        r = self.run_pr_wait([], """#!/bin/bash
-if [ "$1" = run ]; then echo -e "completed\tcancelled\tdeploy"
-elif [[ "$*" == *mergeCommit* ]]; then echo abc
-else echo "MERGED trunk CLEAN false 0"; fi
-""")
+        r, _ = self.wait("166", pr="MERGED trunk UNKNOWN false false head1 abc", result="cancelled")
         self.assertEqual(1, r.returncode)
         self.assertIn("gh run list --branch trunk", r.stdout)
 
@@ -659,22 +723,51 @@ else echo "MERGED trunk CLEAN false 0"; fi
         self.assertIn("unknown option", r.stderr)
 
     def test_retries_transient_gh_error(self):
-        gh = """#!/usr/bin/env bash
-count_file="$(dirname "$0")/count"
-c=$(cat "$count_file" 2>/dev/null || echo 0)
-c=$((c + 1)); echo "$c" > "$count_file"
-if [ "$1" = "pr" ] && [ "$2" = "view" ]; then
-  if [ "$c" -eq 1 ]; then
-    echo "GraphQL: Something went wrong" >&2; exit 1
-  fi
-  if [[ "$*" == *mergeCommit* ]]; then echo "def456"; else echo "MERGED main CLEAN false 0"; fi
-elif [ "$1" = "run" ] && [ "$2" = "list" ]; then
-  echo -e "completed\\tsuccess\\tdeploy\\thttps://example.test/2"
-fi
-"""
-        r = self.run_pr_wait(["166"], gh)
+        flaky = self.GH.replace('case "$*" in', '[ -f seen ] || { touch seen; echo "HTTP 502" >&2; exit 1; }\ncase "$*" in', 1)
+        with mock.patch.object(type(self), "GH", flaky):
+            r, _ = self.wait("166", pr="MERGED main UNKNOWN false false head1 def456")
         self.assertEqual(0, r.returncode, r.stderr + r.stdout)
         self.assertIn("merged def456", r.stdout)
+
+
+class OverlapScript(unittest.TestCase):
+    SCRIPT = Path(__file__).parent.parent / "template/scripts/overlap-check.sh"
+
+    def overlap(self, files_reply):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        (root / "bin").mkdir()
+        gh = root / "bin/gh"
+        gh.write_text(f"""#!/usr/bin/env bash
+case "$*" in
+  */files*) {files_reply} ;;
+  *"/pulls?state=open"*) printf '7\\tother\\n8\\tmine\\n' ;;
+  *) exit 1 ;;
+esac
+""")
+        gh.chmod(0o755)
+        repo = root / "repo"
+        (repo / "scripts").mkdir(parents=True)
+        script = repo / "scripts/overlap-check.sh"
+        script.write_text(self.SCRIPT.read_text())
+        git = ["git", "-C", str(repo), "-c", "user.name=T", "-c", "user.email=t@example.invalid"]
+        for args in (["init", "-q", "-b", "main"], ["add", "."], ["commit", "-qm", "x"],
+                     ["remote", "add", "origin", str(repo)], ["fetch", "-q"], ["checkout", "-qb", "mine"]):
+            subprocess.run(git + args, check=True, capture_output=True)
+        return subprocess.run(["bash", str(script), "a.txt"], capture_output=True, text=True, timeout=20,
+                              env=dict(os.environ, PATH=f"{root / 'bin'}:{os.environ['PATH']}"))
+
+    def test_lists_files_another_pr_changes_and_skips_its_own(self):
+        r = self.overlap("printf 'a.txt\\nb.txt\\n'")
+        self.assertEqual(0, r.returncode, r.stderr + r.stdout)
+        self.assertIn("open PR #7 (other):\n  a.txt\n", r.stdout)
+        self.assertNotIn("#8", r.stdout)
+
+    def test_unreadable_pr_files_are_unverified(self):
+        r = self.overlap("exit 1")
+        self.assertEqual(2, r.returncode)
+        self.assertIn("could not read the files of PR #7", r.stdout)
 
 
 if __name__ == "__main__":

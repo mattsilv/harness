@@ -19,7 +19,7 @@ Follow the general rules below and the section for the provider named in PROJECT
     - **Check:** `doppler secrets --only-names` lists names; `doppler secrets get <SECRET_NAME> --plain | wc -c` checks presence by length.
     - **Local dev:** Run local commands as `doppler run -- <cmd>`, or `doppler run --mount .env -- <cmd>` for an ephemeral file. `doppler setup -p <project> -c <config>` scopes a directory. Do not write a `.env` file, and never commit one.
     - **CI:** CI must use a read-only service token scoped to one config, or OIDC through a service account; never a personal or CLI token. For one config, Doppler recommends its GitHub sync app, which is one-way: edit values only in Doppler.
-    - **Token expiry:** Give each CI service token an expiry (`doppler configs tokens create <name> --project <project> --config <config> --max-age <duration>`), or record its rotation date in docs/MAINTENANCE.md.
+    - **Token expiry:** Give each CI service token an expiry (`doppler configs tokens create <name> --project <project> --config <config> --max-age <duration>`), or record its rotation date in the maintenance tracking issue.
     - **Targets without a sync** (for example Cloudflare Workers): Set the target's secrets from CI by piping `doppler secrets download --no-file --format json` into the target's bulk-secret command. Do not edit secrets in the target by hand.
     - **Rotation:** After a leak or a revocation, rotate the value at its source. Revoking a Doppler token does not clear the CLI's local fallback cache.
     - **Pitfall:** `inject-env-vars: true` in the fetch action exposes secrets to every later step.
