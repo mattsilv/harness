@@ -13,8 +13,8 @@ jobs:
           [ "$words" -le "$budget" ] || { echo "::error::AGENTS.md is $words words, over the $budget budget. Cut, move to an on-demand file, or raise the budget in this PR with a reason."; exit 1; }
       - name: template/PROJECT_CONFIG.md stays within its word budget
         run: |
-          budget=664  # its size at v72, up from 473 at v52: it loads every session too, so text moved here from AGENTS.md is not free
-          words=$(wc -w < template/PROJECT_CONFIG.md)
+          budget=666  # its size at v72, up from about 475 at v52: it loads every session too, so text moved here from AGENTS.md is not free
+          words=$(python3 -c "print(len(open('template/PROJECT_CONFIG.md', encoding='utf-8').read().split()))")  # wc -w varies by locale
           echo "template/PROJECT_CONFIG.md: $words / $budget words"
           [ "$words" -le "$budget" ] || { echo "::error::PROJECT_CONFIG.md is $words words, over the $budget budget. Cut, move to an on-demand file, or raise the budget in this PR with a reason."; exit 1; }
   script-tests:
