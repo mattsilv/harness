@@ -10,17 +10,18 @@ uses it; everything else is for maintaining it. These rules apply here, not in p
   frontier model get this wrong without it? Prefer cutting or moving (to
   `PROJECT_CONFIG.md` or an on-demand file) over adding.
 - **Version:** any PR that changes `template/` bumps `VERSION` by one and adds a
-  `CHANGELOG.md` line (version, date, PR, what changed). CI enforces the bump.
+  `CHANGELOG.md` line (version, date, PR, what changed). CI enforces the bump. Start the text with `Urgent:`
+  only for a fix that projects must not wait up to a week for.
 - **Choices:** keep shared instructions coding-agent agnostic; record choices in
   `template/PROJECT_CONFIG.md`, runtime procedures in explicitly selected adapters,
   and provider procedures in on-demand docs. Project-specific rules stay in projects.
 - **Style:** one lean sentence per instruction, stating the intent. Rely on the consuming
   model's judgment for the details, and leave project specifics to each project.
-- **Budget:** CI caps `template/AGENTS.md` by word count (`.github/workflows/budget.yml`).
-  Raise the cap only deliberately, with the reason in the PR.
+- **Budget:** CI caps `template/AGENTS.md` and `template/PROJECT_CONFIG.md`, which load every session, by word count (`.github/workflows/budget.yml`).
+  Raise a cap only deliberately, with the reason in the PR.
 - **Parsed strings:** the `harness` CLI reads "Set during setup", `**Merge policy:**`, `**Harness updates:**`, `**Required CI check:**`,
   `**Maintenance tracking issue:**`, the "## <List>: ... <N> or more days ago" headings in
-  `template/docs/MAINTENANCE.md`, "<List> last completed:" in the tracking issue, and a tracking-issue label containing "audit". Change them only together with the `harness` CLI.
+  `template/docs/MAINTENANCE.md`, "<List> last completed:" in the tracking issue, `· Urgent:` in `CHANGELOG.md`, and a tracking-issue label containing "audit". Change them only together with the `harness` CLI.
 - **Preview:** from a project that uses the harness, run
   `HARNESS_SYNC_SOURCE=<this checkout>/template harness diff`.
 - **harness CLI:** standard-library Python only. Before merging a change, test `init`

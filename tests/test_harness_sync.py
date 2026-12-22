@@ -1,4 +1,5 @@
 """Offline CLI tests using disposable projects and upstreams."""
+import datetime
 import json
 import os
 from pathlib import Path
@@ -123,6 +124,39 @@ class Sync(unittest.TestCase):
         self.cli("diff")
         self.cli("apply")
         self.assertEqual(self.applied.read_text(), "2\n")
+
+    def test_auto_updates_wait_a_week_unless_urgent(self):
+        self.upstream()
+        self.cli("init")
+        installed = self.state / "installed.json"
+        fresh = json.loads(installed.read_text())
+        self.assertEqual(datetime.date.today().isoformat(), fresh["date"])
+        self.commit("2")
+        notice = "harness changed (v1 → v2"
+
+        def check(days=0, **changes):
+            for stamp in (self.root / ".cache/harness-sync/sources").glob("*/*"):
+                if stamp.is_file() and len(stamp.name) == 64:
+                    stamp.unlink()  # drop the one-hour freshness stamp
+            date = (datetime.date.today() - datetime.timedelta(days=days)).isoformat()
+            installed.write_text(json.dumps({**fresh, "date": date, **changes}))
+            return self.cli("check")
+
+        self.assertNotIn(notice, check(days=6))
+        self.assertIn(notice, check(days=7))
+        self.assertIn(notice, check(date=None), "installs from before v72 have no date")
+        changelog = self.repo / "CHANGELOG.md"
+        changelog.write_text("- **1** · 2026-01-01 · #1 · Urgent: old\n- **2** · 2026-01-02 · #2 · Not urgent\n")
+        self.git("add", "."); self.git("commit", "-qm", "log")
+        self.assertNotIn(notice, check(), "an urgent release already applied does not count")
+        changelog.write_text("- **2** · 2026-01-02 · #2 · Urgent: fix\n")
+        self.git("add", "."); self.git("commit", "-qm", "urgent")
+        self.assertIn(notice, check())
+        config = self.project / "PROJECT_CONFIG.md"
+        config.write_text(config.read_text().replace("`auto`", "`approve`"))
+        changelog.write_text("")
+        self.git("add", "."); self.git("commit", "-qm", "clear")
+        self.assertIn(notice, check(), "approve keeps reporting every release")
 
     def test_auto_still_honors_diff(self):
         self.upstream()

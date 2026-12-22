@@ -36,6 +36,7 @@ CONFIG_FILE = "PROJECT_CONFIG.md"
 MAINTENANCE_FILE = Path("docs/MAINTENANCE.md")
 CACHE = Path.home() / ".cache" / "harness-sync"
 CHECK_CACHE_SECONDS = 3600
+UPDATE_INTERVAL_DAYS = 7  # `auto` projects get one update PR per interval, unless a release is urgent
 STATE = Path(".harness")
 LOCK = STATE / "lock.json"
 INSTALLED = STATE / "installed.json"
@@ -99,6 +100,7 @@ class Release(dict):
         self.locked = locked
         self.ref = ref
         self.commit = None
+        self.urgent = []  # versions whose changelog line is marked urgent
 
     def revision(self):
         return self.commit or digest(json.dumps([self.version, self], sort_keys=True))
@@ -109,7 +111,10 @@ class Release(dict):
     def record(self, complete):
         state = dict(source=self.source, locked=self.locked, pinned=self.ref != "HEAD")
         if complete:
-            state.update(commit=self.commit, version=self.version)
+            previous = json.loads(read(INSTALLED) or "{}")
+            date = previous.get("date") if previous.get("version") == self.version else None
+            state.update(commit=self.commit, version=self.version,
+                         date=date or datetime.date.today().isoformat())
             write(APPLIED, self.version + "\n")
         write(INSTALLED, json.dumps(state, indent=2) + "\n")
         if complete:
@@ -195,6 +200,10 @@ def fetch_git(release, max_age):
         raise ValueError("pin must identify a commit")
     release.commit = commit
     release.version = git("show", f"{commit}:VERSION").strip()
+    try:
+        release.urgent = urgent_versions(git("show", f"{commit}:CHANGELOG.md"))
+    except subprocess.CalledProcessError:
+        pass  # an independent harness may keep no changelog
     tree = git("ls-tree", "-r", "-z", commit, "--", TEMPLATE)
     for entry in tree.split("\0"):
         if entry:
@@ -203,6 +212,26 @@ def fetch_git(release, max_age):
             if mode not in ("100644", "100755") or kind != "blob":
                 raise ValueError("expected regular template files")
             release[name.removeprefix(TEMPLATE + "/")] = git("cat-file", "blob", oid)
+
+
+def urgent_versions(changelog):
+    """Versions whose line reads "- **72** · date · PR · Urgent: ..."."""
+    return [int(v) for v in re.findall(r"^- \*\*(\d+)\*\* .*· Urgent:", changelog, re.M)]
+
+
+def update_deferred(upstream):
+    """Whether an `auto` update waits, so frequent releases reach a project as one PR.
+
+    A pinned release or a local preview was chosen on purpose, so neither waits.
+    """
+    applied = (read(APPLIED) or "").strip()
+    if upstream.ref != "HEAD" or SOURCE is not None or not applied.isdecimal():
+        return False
+    if any(v > int(applied) for v in upstream.urgent):
+        return False
+    date = json.loads(read(INSTALLED) or "{}").get("date")  # absent before v72: do not wait
+    return bool(date) and (datetime.date.today()
+                           - datetime.date.fromisoformat(date)).days < UPDATE_INTERVAL_DAYS
 
 
 def versions(upstream):
@@ -540,24 +569,31 @@ def default_branch():
 
 
 def maintenance_issue():
-    """Tracking issue's labels and body via gh, never cached: an audit's status edit must show now."""
+    """Tracking issue's labels and body via gh, never cached: an audit's status edit must show now.
+
+    None when no issue is configured, {} when it cannot be read. REST, because some cloud
+    sandboxes block the GraphQL API behind `gh issue`.
+    """
     m = re.search(r"Maintenance tracking issue:\*\*\s*(?:[\w.-]+/[\w.-]+)?#(\d+)",
                   read(Path(CONFIG_FILE)) or "")
     if not m:
         return None
-    return gh_cached("maintenance", ["issue", "view", m.group(1), "--json",
-                                     "number,body,labels"], ttl=0)
+    try:
+        return gh_cached("maintenance", ["api", f"repos/{{owner}}/{{repo}}/issues/{m.group(1)}"], ttl=0) or {}
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return {}
 
 
 def report_maintenance():
     """Nag for each list in docs/MAINTENANCE.md whose interval has passed."""
     lists = re.findall(r"^## (\w+)\b.*?(\d+) or more days ago", read(MAINTENANCE_FILE) or "", re.M)
-    try:
-        issue = maintenance_issue()
-    except Exception:
-        issue = None
-    if not lists or not issue:
+    issue = maintenance_issue()
+    if not lists or issue is None:
         return
+    if not issue:
+        print("harness: could not read the maintenance tracking issue, so due maintenance is unknown.")
+        return
+    body = issue["body"] or ""
     if any("audit" in lbl["name"] for lbl in issue["labels"]):
         return  # claimed by a running audit
     log = subprocess.run(["git", "log", "--reverse", "--format=%as", "--", str(STATE)],
@@ -565,8 +601,8 @@ def report_maintenance():
     installed = re.match(r"\d{4}-\d{2}-\d{2}", log)  # first commit of .harness/
     for name, days in lists:
         # "Last completed:" is the pre-v19 single-audit field; it still counts for any list.
-        last = (re.search(rf"{name} last completed:(.*)", issue["body"], re.I)
-                or re.search(r"Last completed:(.*)", issue["body"]))
+        last = (re.search(rf"{name} last completed:(.*)", body, re.I)
+                or re.search(r"Last completed:(.*)", body))
         done = re.search(r"\d{4}-\d{2}-\d{2}", last.group(1)) if last else None
         date = done or installed
         if date and (datetime.date.today()
@@ -575,9 +611,9 @@ def report_maintenance():
         extra = ""
         if name.lower() == "weekly":
             try:
-                opened = gh_cached("open-issues", ["issue", "list", "--state", "open",
-                                                   "--limit", "1000", "--json", "number"])
-                extra = f", {len(opened)} open issues" if opened is not None else ""
+                opened = gh_cached("open-issues", [
+                    "api", "search/issues?q=repo:{owner}/{repo}+is:issue+is:open&per_page=1"])
+                extra = f", {opened['total_count']} open issues" if opened is not None else ""
             except Exception:
                 pass
         print(f"harness: {name.lower()} maintenance due (last completed: "
@@ -618,7 +654,9 @@ def cmd_check():
     can_merge = report_ci_gate()
     if upstream:
         files = changed(upstream) + [f"{p} (removed from harness)" for p in removed(upstream)]
-        if files and updates_policy() == "auto":
+        if files and updates_policy() == "auto" and update_deferred(upstream):
+            pass  # silent: the notice returns when the interval ends
+        elif files and updates_policy() == "auto":
             delivery = "merge after CI passes" if can_merge else "leave the PR open"
             print(f"harness: harness changed ({versions(upstream)}): {', '.join(files)}. "
                   "Harness updates are `auto`. Within task limits, run `harness apply` "

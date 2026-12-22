@@ -31,11 +31,16 @@ report() { # label; candidate files on stdin; returns 0 on overlap (runs in a pi
   return 1
 }
 
-if prs=$(gh pr list --state open --limit 50 --json number,headRefName,files \
-    --jq '.[] | "\(.number)\t\(.headRefName)\t\([.files[].path]|join(","))"' 2>/dev/null); then
-  while IFS=$'\t' read -r num br files; do
+# REST, not `gh pr list`: some cloud sandboxes block GraphQL.
+pulls='repos/{owner}/{repo}/pulls'
+if prs=$(gh api "$pulls?state=open&per_page=50" --jq '.[] | "\(.number)\t\(.head.ref)"' 2>/dev/null); then
+  while IFS=$'\t' read -r num br; do
     if [ -z "$num" ] || [ "$br" = "$me" ]; then continue; fi
-    tr ',' '\n' <<<"$files" | report "open PR #$num ($br):" && found=1
+    if files=$(gh api --paginate "$pulls/$num/files?per_page=100" --jq '.[].filename' 2>/dev/null); then
+      report "open PR #$num ($br):" <<<"$files" && found=1
+    else
+      unverified="${unverified:+$unverified; }could not read the files of PR #$num"
+    fi
   done <<<"$prs"
 else
   unverified="${unverified:+$unverified; }gh failed, open PRs not checked"
