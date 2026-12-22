@@ -616,7 +616,8 @@ case "$*" in
   "pr merge"*) MERGE ;;
   *"-X PUT"*/merge*) REST_MERGE ;;
   "run list"*) echo -e "completed\\tRESULT\\tdeploy" ;;
-  *"-X GET"*/pulls*) echo 166 ;;
+  *"-X GET"*/pulls*) echo "166 feature" ;;
+  */check-runs*completed*) echo RUNNING ;;
   */check-runs*) cat checks 2>/dev/null || true ;;
   */status*) ;;
   *"/pulls/166 "*) cat pr; [ ! -f next ] || mv next pr ;;
@@ -625,12 +626,12 @@ esac
 """
 
     def wait(self, *args, pr="OPEN main CLEAN false false head1 test1", then=None, checks="",
-             merge="merged", rest_merge="denied", result="success"):
+             merge="merged", rest_merge="denied", result="success", running=""):
         """Run the script against GH; returns (completed process, gh calls)."""
         setup = "".join(f"[ -f {name}.set ] || {{ echo '{text}' > {name}; touch {name}.set; }}\n"
                         for name, text in (("pr", pr), ("next", then), ("checks", checks)) if text)
         gh = (self.GH.replace("REST_MERGE", rest_merge)
-              .replace("MERGE ;;", merge + " ;;").replace("RESULT", result)
+              .replace("MERGE ;;", merge + " ;;").replace("RESULT", result).replace("echo RUNNING", f"printf '%s' '{running}'")
               .replace("merged() {", setup + "merged() {", 1))
         r = self.run_pr_wait(args, gh)
         return r, (Path(r.bin_dir) / "calls").read_text().splitlines()
@@ -645,6 +646,22 @@ esac
         r, calls = self.wait("feature", pr="MERGED main UNKNOWN false false head1 abc123")
         self.assertEqual(0, r.returncode, r.stderr + r.stdout)
         self.assertIn("head={owner}:feature", calls[0])
+
+    def test_never_acts_on_another_branchs_pr(self):
+        r, calls = self.wait("other", "--squash")
+        self.assertEqual(1, r.returncode)
+        self.assertIn("no PR found for branch other", r.stderr)
+        self.assertEqual(1, len(calls))
+
+    def test_detached_head_needs_a_pr_number(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        git = ["git", "-C", tmp.name, "-c", "user.name=T", "-c", "user.email=t@example.invalid"]
+        for args in (["init", "-q"], ["commit", "-q", "--allow-empty", "-m", "x"], ["checkout", "-q", "--detach"]):
+            subprocess.run(git + args, check=True, capture_output=True)
+        r = subprocess.run(["bash", self.SCRIPT, "--squash"], cwd=tmp.name, capture_output=True, text=True, timeout=10)
+        self.assertEqual(2, r.returncode)
+        self.assertIn("detached HEAD", r.stderr)
 
     def test_direct_merge_race_still_checks_deploy(self):
         for result, code in [("success", 0), ("failure", 1)]:
@@ -673,6 +690,16 @@ esac
         put = [c for c in calls if "PUT" in c]
         self.assertEqual(1, len(put))
         self.assertIn("merge_method=squash -f sha=head1", put[0])
+
+    def test_blocked_graphql_stops_when_an_optional_check_ends_without_passing(self):
+        pr = "OPEN main UNSTABLE false false head1 test1"
+        r, calls = self.wait("--squash", "166", pr=pr, merge="blocked")
+        self.assertEqual(1, r.returncode, r.stderr + r.stdout)
+        self.assertIn("optional check ended without passing", r.stdout)
+        self.assertFalse([c for c in calls if "PUT" in c])
+        r, _ = self.wait("--squash", "166", pr=pr, then="OPEN main CLEAN false false head1 test1",
+                         merge="blocked", rest_merge="merged", running="lint")
+        self.assertEqual(0, r.returncode, "a running check is still worth waiting for")
 
     def test_failed_check_is_named(self):
         r, calls = self.wait("--squash", "166", checks="lint")

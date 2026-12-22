@@ -229,9 +229,12 @@ def update_deferred(upstream):
         return False
     if any(v > int(applied) for v in upstream.urgent):
         return False
-    date = json.loads(read(INSTALLED) or "{}").get("date")  # absent before v72: do not wait
-    return bool(date) and (datetime.date.today()
-                           - datetime.date.fromisoformat(date)).days < UPDATE_INTERVAL_DAYS
+    try:
+        date = datetime.date.fromisoformat(json.loads(read(INSTALLED) or "{}").get("date"))
+    except (TypeError, ValueError):
+        return False  # absent before v72, or unreadable
+    # One day ahead allows for time zones; a later date is wrong, so it does not wait.
+    return -1 <= (datetime.date.today() - date).days < UPDATE_INTERVAL_DAYS
 
 
 def versions(upstream):

@@ -145,6 +145,8 @@ class Sync(unittest.TestCase):
         self.assertNotIn(notice, check(days=6))
         self.assertIn(notice, check(days=7))
         self.assertIn(notice, check(date=None), "installs from before v72 have no date")
+        self.assertIn(notice, check(date="garbage"))
+        self.assertIn(notice, check(days=-30), "a far-future date must not silence updates")
         changelog = self.repo / "CHANGELOG.md"
         changelog.write_text("- **1** · 2026-01-01 · #1 · Urgent: old\n- **2** · 2026-01-02 · #2 · Not urgent\n")
         self.git("add", "."); self.git("commit", "-qm", "log")

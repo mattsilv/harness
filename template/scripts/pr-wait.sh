@@ -25,11 +25,15 @@ case "$pr" in *://*) echo "pass the PR number, not its URL" >&2; exit 2 ;; esac
 repo='repos/{owner}/{repo}'  # gh fills in the current repository
 branch=""
 if ! [[ "$pr" =~ ^[0-9]+$ ]]; then branch=${pr:-$(git branch --show-current)}; pr=""; fi
+# GitHub ignores an empty head filter and lists every PR, so never look up without a branch.
+if [ -z "$pr$branch" ]; then echo "detached HEAD: pass the PR number" >&2; exit 2; fi
 
 find_pr() { # sets pr from the branch, preferring an open PR; exits when there is none
-  pr=$(gh api -X GET "$repo/pulls" -F head="{owner}:$branch" -f state=all \
-    --jq '(map(select(.state == "open")) + .)[0].number // "none"') || { pr=""; return 1; }
-  if [ "$pr" = none ]; then echo "no PR found for branch ${branch:-(detached HEAD)}" >&2; exit 1; fi
+  local found
+  found=$(gh api -X GET "$repo/pulls" -F head="{owner}:$branch" -f state=all \
+    --jq '(map(select(.state == "open")) + .)[0] | select(.) | "\(.number) \(.head.ref)"') || return 1
+  if [ "${found#* }" != "$branch" ]; then echo "no PR found for branch $branch" >&2; exit 1; fi
+  pr=${found%% *}
 }
 
 read_pr() { # state, base, merge state, auto-merge on, draft, head commit, merge commit
@@ -44,6 +48,12 @@ failed_checks() { # names of the failed check runs and commit statuses on commit
     | select(.state | IN("failure","error")) | .context'
 }
 
+unfinished_checks() { # names of the check runs and commit statuses on commit $1 still in progress
+  gh api --paginate "$repo/commits/$1/check-runs?per_page=100" --jq '.check_runs[]
+    | select(.status != "completed") | .name' &&
+  gh api "$repo/commits/$1/status?per_page=100" --jq '.statuses[] | select(.state == "pending") | .context'
+}
+
 gh_merge() { # merge with the given flags; returns 3 when GraphQL, which this needs, is blocked
   local err
   if err=$(gh pr merge "$pr" "$@" 2>&1); then return 0; fi
@@ -55,6 +65,7 @@ idle=0
 merge_errs=0
 errs=0
 auto_blocked=""
+stuck=0
 failed=""
 while :; do
   # Retry transient GitHub API errors up to 3 consecutive polls before aborting.
@@ -125,7 +136,13 @@ while :; do
         merge_errs=$((merge_errs + 1))
         [ "$merge_errs" -lt 3 ] || { echo "Auto-merge failed three times. Check PR permissions and repository settings." >&2; exit 1; }
       else merge_errs=0; fi
-    fi
+    elif [ "$merge" = UNSTABLE ] && [ -n "$auto_blocked" ] && running=$(unfinished_checks "$head") && [ -z "$running" ]; then
+      stuck=$((stuck + 1))  # twice in a row, since the last check may finish between our two reads
+      if [ "$stuck" -ge 2 ]; then
+        echo "PR $pr is mergeable, but an optional check ended without passing (for example, cancelled)."
+        echo "Rerun that check, or merge per the merge policy."; exit 1
+      fi
+    else stuck=0; fi
   fi
   # Nothing merges a clean PR without auto-merge; give a just-pushed PR one more poll first.
   if [ "$state/$merge/$auto" = OPEN/CLEAN/false ]; then
