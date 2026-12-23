@@ -51,9 +51,9 @@ WORKFLOWS = Path(".github/workflows")
 SEED_FILES = (".github/workflows/checks.yml", "scripts/checks.sh")
 CLEAN_IDLE_HOURS = 24  # another session may still be using a worktree touched more recently
 LONG_LIVED = re.compile(r"(main|master|dev|develop|staging|stage|prod|production|gh-pages)$|(release|hotfix)[/-]")
-# Ignored files a build or install recreates; any other ignored file (.env, a database) keeps its worktree.
+# Ignored files a build or install recreates; any other (.env, .wrangler local databases) keeps its worktree.
 DISPOSABLE = {"node_modules", ".venv", "venv", "__pycache__", ".pytest_cache", ".ruff_cache", ".mypy_cache",
-              "dist", "build", ".next", ".turbo", ".wrangler", ".vite", "coverage", "test-results",
+              "dist", "build", ".next", ".turbo", ".vite", "coverage", "test-results",
               "playwright-report", ".DS_Store"}
 GITHUB_ACTIONS_APP_ID = 15368  # binds the required check to GitHub Actions, not any status poster
 
@@ -992,7 +992,7 @@ def is_ancestor(commit, of):
 
 
 def pull_requests():
-    """Every same-repository PR, and the protected branch names. Exits when GitHub can't be read."""
+    """Every PR (`ours`: its head is in this repository), and the protected branch names. Exits when GitHub can't be read."""
     def rows(path, jq):
         try:
             r = subprocess.run(["gh", "api", "--paginate", path, "--jq", jq],
@@ -1003,7 +1003,7 @@ def pull_requests():
             sys.exit(f"harness: could not read GitHub, so nothing was removed: {r.stderr.strip()}")
         return [json.loads(line) for line in r.stdout.splitlines()]
     prs = rows("repos/{owner}/{repo}/pulls?state=all&per_page=100",
-               ".[] | select(.head.repo.full_name == .base.repo.full_name) | {number, open: (.state == \"open\"), "
+               ".[] | {number, ours: (.head.repo.full_name == .base.repo.full_name), open: (.state == \"open\"), "
                "merged: (.merged_at != null), head: .head.ref, sha: .head.sha, base: .base.ref} | tojson")
     return prs, set(rows("repos/{owner}/{repo}/branches?protected=true&per_page=100", ".[].name | tojson"))
 
@@ -1016,10 +1016,14 @@ def worktrees():
 
 def keep_reason(path):
     """Why a merged worktree must stay, or None. Any doubt keeps it."""
-    r = subprocess.run(["git", "--no-optional-locks", "-C", path, "status", "--porcelain", "--ignored"],
-                       capture_output=True, text=True)
+    r = subprocess.run(["git", "--no-optional-locks", "-C", path, "status", "--porcelain", "--ignored",
+                        "--untracked-files=normal"], capture_output=True, text=True)
     if r.returncode:
         return "git status failed"
+    # Status never shows edits to files marked skip-worktree or assume-unchanged.
+    flagged = [x[2:] for x in git_out("-C", path, "ls-files", "-v", "-z").split("\0") if x and (x[0] == "S" or x[0].islower())]
+    if any((Path(path) / x).exists() for x in flagged):
+        return "files hidden from git status (skip-worktree or assume-unchanged)"
     lines = r.stdout.splitlines()
     changed = [x for x in lines if not x.startswith("!!")]
     if changed:
@@ -1044,10 +1048,11 @@ def cmd_clean(apply):
     git_out("rev-parse", "--verify", "-q", upstream)
     prs, protected = pull_requests()
     protected |= {default} | {p["head"] for p in prs if p["open"]} | {p["base"] for p in prs}
+    prs = [p for p in prs if p["merged"] and p["ours"]]
 
     def merged(branch, sha):
         for p in prs:
-            if p["merged"] and p["head"] == branch and (p["sha"] == sha or is_ancestor(sha, p["sha"])):
+            if p["head"] == branch and (p["sha"] == sha or is_ancestor(sha, p["sha"])):
                 return f"merged in #{p['number']}"
         return f"no commits missing from {default}" if is_ancestor(sha, upstream) else None
 
@@ -1099,7 +1104,7 @@ def cmd_clean(apply):
         if fixed(branch):
             continue
         # Only a merged PR's exact tip: another machine or cloud session may have just pushed a new branch.
-        pr = next((p for p in prs if p["merged"] and p["head"] == branch and p["sha"] == sha), None)
+        pr = next((p for p in prs if p["head"] == branch and p["sha"] == sha), None)
         if pr:
             ref = f"refs/heads/{branch}"
             remove.append((f"remote branch {branch} ({sha[:9]})", f"merged in #{pr['number']}",
@@ -1117,7 +1122,10 @@ def cmd_clean(apply):
         print(f"FAILED {label}: {r.stderr.strip()}" if r.returncode else f"removed {label}: {why}")
     for label, why in sorted(keep, key=lambda k: "UNCOMMITTED" not in k[1]):
         print(f"kept {label}: {why}")
-    status, repo, _ = gh_api("repos/{owner}/{repo}")
+    try:
+        status, repo, _ = gh_api("repos/{owner}/{repo}")
+    except (ValueError, subprocess.TimeoutExpired):
+        status, repo = None, None  # only a hint; the cleanup itself is done
     if status == 200 and repo.get("delete_branch_on_merge") is False:
         print("GitHub keeps merged branches here. To delete them on merge, ask the operator, then run: "
               "gh api -X PATCH repos/{owner}/{repo} -F delete_branch_on_merge=true")

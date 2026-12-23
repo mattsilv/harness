@@ -12,6 +12,8 @@ if "/pulls" in path:
     print(open(os.environ["STUB"] + "/prs").read(), end="")
 elif "/branches" in path:
     print('"guarded"')
+elif os.path.exists(os.environ["STUB"] + "/badhint"):
+    print("not json")
 else:
     print('{"delete_branch_on_merge": false}')
 """
@@ -54,7 +56,7 @@ class Clean(unittest.TestCase):
             self.git("push", "-q", "origin", name, cwd=path)
         if pr:
             self.prs.append({"number": len(self.prs) + 1, "open": pr == "open", "merged": pr == "merged",
-                             "head": name, "sha": self.git("rev-parse", name), "base": "main"})
+                             "ours": True, "head": name, "sha": self.git("rev-parse", name), "base": "main"})
         if not worktree:
             self.git("worktree", "remove", str(path))
         elif idle:
@@ -145,6 +147,39 @@ class Clean(unittest.TestCase):
         self.branch("fresh", commit=False)  # just pushed elsewhere, no commits or PR yet
         self.clean("--apply")
         self.assertLessEqual({"guarded", "staging", "release/1", "fresh"}, self.remote())
+
+    def test_base_of_an_open_fork_pr_survives(self):
+        self.branch("next", "merged")
+        self.prs.append({"number": 9, "ours": False, "open": True, "merged": False, "head": "main",
+                         "sha": "0" * 40, "base": "next"})
+        self.clean("--apply")
+        self.assertIn("next", self.local() & self.remote())
+
+    def test_work_that_git_status_hides_survives(self):
+        untracked = self.branch("untracked", commit=False, push=False, worktree=True)
+        self.git("config", "status.showUntrackedFiles", "no")
+        (untracked / "new.py").write_text("work\n")
+        hidden = self.branch("hidden", "merged", worktree=True)
+        self.git("update-index", "--skip-worktree", ".gitignore", cwd=hidden)
+        (hidden / ".gitignore").write_text("edited\n")
+        database = self.branch("database", "merged", worktree=True)
+        (database / ".gitignore").write_text(".wrangler/\n")
+        self.git("commit", "-qam", "ignore", cwd=database)
+        self.prs[-1]["sha"] = self.git("rev-parse", "database")
+        (database / ".wrangler").mkdir()
+        (database / ".wrangler/a.sqlite").write_text("rows")
+        for path in (untracked, hidden, database):
+            self.age(path)
+        out = self.clean("--apply")
+        for path in (untracked, hidden, database):
+            self.assertTrue(path.is_dir(), out)
+        self.assertIn("UNCOMMITTED WORK", out)
+        self.assertIn("recreate: .wrangler/", out)
+
+    def test_failed_settings_hint_does_not_fail_the_cleanup(self):
+        self.branch("old", "merged")
+        (self.root / "badhint").touch()
+        self.assertIn("harness clean: 2 removed", self.clean("--apply"))
 
     def test_unreadable_github_removes_nothing(self):
         self.branch("old", "merged")
