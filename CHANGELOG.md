@@ -4,6 +4,7 @@ One line per `VERSION`, newest first: version, date, PR, what changed in `templa
 Projects record the version they last applied in `.harness/version`. A project on `auto` takes updates at
 most weekly; text that starts with `Urgent:` skips that wait.
 
+- **73** · 2026-12-22 · #110 · `docs/MAINTENANCE.md`: weekly cleanup runs the new `harness clean`, which removes merged branches and idle merged worktrees and lists forgotten uncommitted work. Action: update your CLI clone (`git -C ~/gh/harness pull`).
 - **72** · 2026-12-22 · #109 · `scripts/pr-wait.sh` and `scripts/overlap-check.sh` read GitHub over REST, so they work in cloud sessions, which block GraphQL; `pr-wait.sh` also names the failed check and stops on a draft. Claude Code adapter: cloud sessions use `gh api` and PR events. `checks.yml`: two merges close together no longer cancel the first one's run; checkout v7 (Node 24). `docs/SECRETS.md`: token rotation dates go in the maintenance tracking issue. CLI (update your clone): `auto` updates arrive at most weekly unless marked urgent, and an unreadable maintenance issue is reported. Action: none (applies automatically under `auto`).
 - **71** · 2026-12-20 · #108 · Add `docs/languages/swift.md`: boot one simulator per task, limit it to one hour, shut it down at the end.
 - **70** · 2026-12-13 · #103 · Goals are optional. Infer the task goal and ask for a sentence when useful without waiting for an answer.

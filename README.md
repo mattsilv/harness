@@ -107,6 +107,7 @@ harness check         # silent unless the harness changed, config is unset, conf
 harness diff          # what the harness changed since this repo last applied it
 harness apply [path]  # 3-way merge harness changes into local files, keeping local edits
 harness audit [n]     # operator-only: how often harness behaviors fired in recent local sessions
+harness clean         # list merged branches and idle merged worktrees; --apply removes them
 ```
 
 - **Baseline:** `.harness/base/<path>` holds the harness text last applied. Commit it.
@@ -130,6 +131,10 @@ harness audit [n]     # operator-only: how often harness behaviors fired in rece
   and OpenCode CLI where installed. A quiet check is normal, so inspect the tool call or hook log.
 - **Audit:** counts tool inputs from local Claude Code, Codex, agy and OpenCode CLI
   sessions, up to `n` per runtime (default 15). Hooks may be invisible. See [local traces](TRACES.md) for paths and coverage.
+- **Clean:** works in any GitHub repo, with or without the harness. It removes a branch only when
+  a merged PR contains its tip or, for local branches, the default branch does; and a worktree only when it is also
+  clean and unused for 24 hours. It keeps and lists uncommitted work, unmerged commits, `.env`-like ignored files,
+  open PRs, and protected, long-lived, locked or detached checkouts. Without `--apply` it deletes nothing.
 - **Fork:** set `HARNESS_SYNC_REPO` to your fork's clone URL.
 
 ## Maintaining an independent organization harness
