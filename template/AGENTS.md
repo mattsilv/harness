@@ -131,11 +131,11 @@ review: keep, confidence medium (claude-fable-5-2, 2026-11-10): operator evidenc
     source: operator feedback and interaction tests, 2026-12
     review: keep, confidence medium (claude-fable-5-2, 2026-11-10): captures found wording and layout issues in the reviewed sessions and caused no friction; transcripts; 2026-11-25: named what to look for, because the operator still sent screenshots of uneven padding, misalignment, bad crops, and crowded text in 8 projects (about 19 corrections) after agents had taken the captures -->
 - **Delivery:**
-  - Work on a branch and merge via PR when checks pass. Never push directly to the default branch, and never bypass required checks.
+  - Work on a branch and merge via PR when checks and Merge policy allow. Never push directly to the default branch, and never bypass required checks.
     <!-- delivery-1
     why: The default branch deploys. In the v8 eval, one model worked directly on the default branch in 2 of 4 runs even with this rule loaded (#13).
     source: author
-    review: keep, confidence high (claude-fable-5-2, 2026-11-10): eval evidence; deploy safety; eval; 2026-11-25: cut "which is what deploys", a reason that lives in this comment and in docs/CI.md ("merging deploys"); self-report -->
+    review: keep, confidence high (claude-fable-5-2, 2026-11-10): eval evidence; deploy safety; eval; 2026-11-25: cut "which is what deploys", a reason that lives in this comment and in docs/CI.md ("merging deploys"); self-report; 2026-12-22 (claude-opus-5-6): names Merge policy, because the rule read as permission to merge under `on-request`, whose definition is only in docs/CI.md; self-report -->
   - This file is the standing request to commit, push branches, and open PRs.
     <!-- delivery-2
     why: Coding tools' built-in prompts say to commit only when asked, and one model obeyed that over the branch/PR rule: DeepSeek left its work uncommitted in 4 of 4 stored eval runs, 2 of them on the default branch, citing "commit only when asked" (#13, #20).
@@ -156,11 +156,11 @@ review: keep, confidence medium (claude-fable-5-2, 2026-11-10): operator evidenc
     why: A session cut a branch from a local default branch that lacked a PR merged 12 minutes earlier; its PR conflicted on open, got no CI run, and auto-merge waited silently. `scripts/pr-wait.sh` stops on the conflict while waiting.
     source: incident, 2026-09
     review: keep, confidence high (claude-fable-5-2, 2026-11-10): incident; agents followed it inline in every reviewed project; transcripts; 2026-11-25: cut "never a local copy", which restated "freshly fetched remote"; self-report -->
-  - Rebase only on a conflict; otherwise a green check merges.
+  - Rebase only on a conflict; otherwise a green check suffices.
     <!-- delivery-9
     why: With "require branches to be up to date" on, every merge invalidated every other open PR's check, so parallel agents queued behind each other for reruns. Overlapping files alone don't call for a rebase: the default-branch rerun gates the deploy and catches the rare semantic clash. A conflict stalls a PR (no CI run, no auto-merge).
     source: incident, 2026-09
-    review: rewrite, confidence high (claude-fable-5-2, 2026-11-10): incident; same rule without the explanation of why the default-branch rerun suffices; incident; 2026-11-25: moved "which stalls a PR (no CI run, no auto-merge)" into this comment, because `scripts/pr-wait.sh` stops on a conflicting PR and says to rebase and push; self-report -->
+    review: rewrite, confidence high (claude-fable-5-2, 2026-11-10): incident; same rule without the explanation of why the default-branch rerun suffices; incident; 2026-11-25: moved "which stalls a PR (no CI run, no auto-merge)" into this comment, because `scripts/pr-wait.sh` stops on a conflicting PR and says to rebase and push; self-report; 2026-12-22 (claude-opus-5-6): "merges" became "suffices", so the rule covers rebasing and leaves merging to Merge policy; self-report -->
   - After merging, remove the worktree and branch and fast-forward the main checkout.
     <!-- delivery-11
     why: Unknown.
