@@ -11,6 +11,7 @@ merge that keeps local edits.
   harness diff          show what the harness changed since the last apply
   harness apply [path]  merge harness changes into local files (auto, or after approval)
   harness audit [n]     how often harness behaviors fired in recent local sessions
+  harness clean [--apply]  list (or remove) merged branches and idle merged worktrees
 """
 import datetime
 import difflib
@@ -48,6 +49,12 @@ CONTEXT_WARN_BYTES = 20_000
 WORKFLOWS = Path(".github/workflows")
 # Seeded as a unit, only when no workflow provides the required check; managed like any file after.
 SEED_FILES = (".github/workflows/checks.yml", "scripts/checks.sh")
+CLEAN_IDLE_HOURS = 24  # another session may still be using a worktree touched more recently
+LONG_LIVED = re.compile(r"(main|master|dev|develop|staging|stage|prod|production|gh-pages)$|(release|hotfix)[/-]")
+# Ignored files a build or install recreates; any other ignored file (.env, a database) keeps its worktree.
+DISPOSABLE = {"node_modules", ".venv", "venv", "__pycache__", ".pytest_cache", ".ruff_cache", ".mypy_cache",
+              "dist", "build", ".next", ".turbo", ".wrangler", ".vite", "coverage", "test-results",
+              "playwright-report", ".DS_Store"}
 GITHUB_ACTIONS_APP_ID = 15368  # binds the required check to GitHub Actions, not any status poster
 
 
@@ -975,6 +982,152 @@ def cmd_audit(limit):
         print("no local sessions found for this repo.")
 
 
+def git_out(*args):
+    """stdout of a git command that must succeed."""
+    return subprocess.run(["git", *args], capture_output=True, text=True, check=True, timeout=120).stdout
+
+
+def is_ancestor(commit, of):
+    return subprocess.run(["git", "merge-base", "--is-ancestor", commit, of], capture_output=True).returncode == 0
+
+
+def pull_requests():
+    """Every same-repository PR, and the protected branch names. Exits when GitHub can't be read."""
+    def rows(path, jq):
+        try:
+            r = subprocess.run(["gh", "api", "--paginate", path, "--jq", jq],
+                               capture_output=True, text=True, timeout=180)
+        except FileNotFoundError:
+            sys.exit("harness: gh is not installed, so merged branches can't be verified. Nothing removed.")
+        if r.returncode:
+            sys.exit(f"harness: could not read GitHub, so nothing was removed: {r.stderr.strip()}")
+        return [json.loads(line) for line in r.stdout.splitlines()]
+    prs = rows("repos/{owner}/{repo}/pulls?state=all&per_page=100",
+               ".[] | select(.head.repo.full_name == .base.repo.full_name) | {number, open: (.state == \"open\"), "
+               "merged: (.merged_at != null), head: .head.ref, sha: .head.sha, base: .base.ref} | tojson")
+    return prs, set(rows("repos/{owner}/{repo}/branches?protected=true&per_page=100", ".[].name | tojson"))
+
+
+def worktrees():
+    """Linked worktrees (never the main checkout) as dicts of `git worktree list --porcelain` fields."""
+    blocks = git_out("worktree", "list", "--porcelain").strip().split("\n\n")
+    return [dict(line.partition(" ")[::2] for line in b.splitlines()) for b in blocks][1:]
+
+
+def keep_reason(path):
+    """Why a merged worktree must stay, or None. Any doubt keeps it."""
+    r = subprocess.run(["git", "--no-optional-locks", "-C", path, "status", "--porcelain", "--ignored"],
+                       capture_output=True, text=True)
+    if r.returncode:
+        return "git status failed"
+    lines = r.stdout.splitlines()
+    changed = [x for x in lines if not x.startswith("!!")]
+    if changed:
+        return f"UNCOMMITTED WORK in {len(changed)} path(s)"
+    ignored = [x[3:].strip('"') for x in lines if x.startswith("!!")]
+    ignored = [x for x in ignored if Path(x).name not in DISPOSABLE and not x.endswith((".pyc", ".tsbuildinfo"))]
+    if ignored:
+        return "ignored files that a build may not recreate: " + ", ".join(ignored[:3])
+    gitdir = Path(git_out("-C", path, "rev-parse", "--absolute-git-dir").strip())
+    # Not the index: any `git status`, such as overlap-check.sh's, rewrites it.
+    touched = max(p.stat().st_mtime for p in (Path(path), gitdir / "HEAD", gitdir / "logs/HEAD") if p.exists())
+    if time.time() - touched < CLEAN_IDLE_HOURS * 3600:
+        return f"used in the last {CLEAN_IDLE_HOURS} hours"
+    return None
+
+
+def cmd_clean(apply):
+    """Remove only what is proven merged: a tip in a merged PR of that name, or already on the default branch."""
+    git_out("fetch", "-q", "--prune", "origin")
+    default = default_branch()
+    upstream = f"refs/remotes/origin/{default}"
+    git_out("rev-parse", "--verify", "-q", upstream)
+    prs, protected = pull_requests()
+    protected |= {default} | {p["head"] for p in prs if p["open"]} | {p["base"] for p in prs}
+
+    def merged(branch, sha):
+        for p in prs:
+            if p["merged"] and p["head"] == branch and (p["sha"] == sha or is_ancestor(sha, p["sha"])):
+                return f"merged in #{p['number']}"
+        return f"no commits missing from {default}" if is_ancestor(sha, upstream) else None
+
+    def fixed(branch):
+        return branch in protected or LONG_LIVED.match(branch)
+
+    def refs(prefix):
+        out = git_out("for-each-ref", "--format=%(refname) %(objectname) %(symref)", prefix)
+        for name, sha, *symref in map(str.split, out.splitlines()):
+            if not symref:
+                yield name.removeprefix(prefix + "/"), sha
+
+    remove, keep = [], []  # (label, why, git arguments), (label, why)
+    here = Path.cwd().resolve()
+    in_use = {git_out("worktree", "list", "--porcelain").split("\n\n")[0].partition("branch refs/heads/")[2].strip()}
+    for w in worktrees():
+        path, branch = w["worktree"], w.get("branch", "").removeprefix("refs/heads/")
+        label = f"worktree {path} ({branch or 'detached'})"
+        if not Path(path).is_dir():
+            why = "its folder is missing; if it is gone for good, run `git worktree prune`"
+        elif here.is_relative_to(Path(path).resolve()):
+            why = "you are in it"
+        elif "locked" in w:
+            why = "locked"
+        else:
+            proof = merged(branch, w["HEAD"])
+            why = keep_reason(path)
+            if not (why or "").startswith("UNCOMMITTED"):
+                if not branch:
+                    why = "detached; it may be a deliberate checkout"
+                elif fixed(branch):
+                    why = "open PR or long-lived branch"
+                elif not proof:
+                    why = "commits not merged"
+            if not why:
+                remove.append((label, proof, ["worktree", "remove", path]))
+                continue
+        in_use.add(branch)
+        keep.append((label, why))
+    for branch, sha in refs("refs/heads"):
+        if branch in in_use or fixed(branch):
+            continue
+        proof = merged(branch, sha)
+        if proof:  # `branch -D` refuses a branch whose worktree could not be removed
+            remove.append((f"branch {branch} ({sha[:9]})", proof, ["branch", "-q", "-D", "--", branch]))
+        else:
+            keep.append((f"branch {branch}", "commits not merged"))
+    for branch, sha in refs("refs/remotes/origin"):
+        if fixed(branch):
+            continue
+        # Only a merged PR's exact tip: another machine or cloud session may have just pushed a new branch.
+        pr = next((p for p in prs if p["merged"] and p["head"] == branch and p["sha"] == sha), None)
+        if pr:
+            ref = f"refs/heads/{branch}"
+            remove.append((f"remote branch {branch} ({sha[:9]})", f"merged in #{pr['number']}",
+                           ["push", "-q", "--no-verify", f"--force-with-lease={ref}:{sha}", "origin", f":{ref}"]))
+        else:
+            keep.append((f"remote branch {branch}", "no merged PR for this commit"))
+
+    failed = 0
+    for label, why, args in remove:
+        if not apply:
+            print(f"would remove {label}: {why}")
+            continue
+        r = subprocess.run(["git", *args], capture_output=True, text=True)
+        failed += bool(r.returncode)
+        print(f"FAILED {label}: {r.stderr.strip()}" if r.returncode else f"removed {label}: {why}")
+    for label, why in sorted(keep, key=lambda k: "UNCOMMITTED" not in k[1]):
+        print(f"kept {label}: {why}")
+    status, repo, _ = gh_api("repos/{owner}/{repo}")
+    if status == 200 and repo.get("delete_branch_on_merge") is False:
+        print("GitHub keeps merged branches here. To delete them on merge, ask the operator, then run: "
+              "gh api -X PATCH repos/{owner}/{repo} -F delete_branch_on_merge=true")
+    print(f"harness clean: {len(remove) - failed} {'removed' if apply else 'to remove'}, {len(keep)} kept"
+          + (f", {failed} failed" if failed else "")
+          + ("" if apply or not remove else ". Run `harness clean --apply` to remove them."))
+    if failed:
+        sys.exit(1)
+
+
 def main():
     args = sys.argv[1:]
     cmd = args[0] if args else "check"
@@ -991,6 +1144,10 @@ def main():
             cmd_init("--lock" in args, "--approve" in args)
         elif cmd == "audit":
             cmd_audit(max(1, int(args[1])) if len(args) > 1 and args[1].isdigit() else 15)
+        elif cmd == "clean":
+            if args[1:] not in ([], ["--apply"]):
+                sys.exit(__doc__)
+            cmd_clean("--apply" in args)
         else:
             sys.exit(__doc__)
     except (OSError, ValueError) as e:
