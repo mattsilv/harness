@@ -6,7 +6,7 @@ Defaults and identifiers only; never store secret values here. Every value is a 
 
 - **Stack:** TypeScript monorepo (frontend and backend), Tailwind CSS.
 - **Design skill:** frontend-design in Claude Code; none for other runtimes.
-- **Frontend review:** `off`; `on` adds the captures and independent review in [docs/FRONTEND.md](docs/FRONTEND.md), whose screen check always applies.
+- **Frontend review:** `off`; `on` adds [docs/FRONTEND.md](docs/FRONTEND.md)'s captures and reviewer to its screen check.
   - **Visual reviewer:** Independent T2 subagent, alongside the T3 PR review.
   - **Capture runner:** Playwright with Chromium; reuse an equivalent project runner when available.
   - **Capture command:** `node scripts/ui-capture.mjs --driver playwright --browser chromium --url <local-app-url>`; add `--check` in CI.
