@@ -1,10 +1,23 @@
 # Frontend review
 
-Applies when **Frontend review** is `on` in PROJECT_CONFIG.md.
+The screen check applies to every visible change. The rest applies when **Frontend review** is `on` in PROJECT_CONFIG.md.
+
+## Screen check
+
+Look at the whole screen on desktop and mobile, not only the part that changed. From the screenshots alone, write one sentence saying what the screen is for and what to do first; if you can't, the screen fails. Then answer each question, and fix every "no" or explain it in the PR.
+
+1. Does each fact, label, choice, and control appear only once?
+2. Would a first-time visitor miss each element if it were gone?
+3. Would an average person understand every word, at about an eighth-grade reading level, with nothing internal or technical showing? Keep text that explains consequences or prevents mistakes.
+4. Is each control beside what it acts on and clearly a control, with the main action the easiest to find?
+5. On mobile, does the main content start on the first screen, with no empty bands or oversized images above it?
+6. Do rows, icons, and gaps line up, with similar things looking alike and nothing clipped, crowded, or overflowing?
+7. Do size and contrast match importance, with readable text and easy mobile tap targets?
+8. Is everything shown useful now, with no empty sections, expired items, or questions that don't apply?
 
 ## Setup once
 
-- Create `docs/ui/templates.json` with `viewports` and `templates`, giving each distinct page template or materially different state a stable `id`, `title`, representative `path`, optional `parent`, and a visible `ready` selector; data-only variants share an entry.
+- Create `docs/ui/templates.json` with `viewports` and `templates`, giving each distinct page template or materially different state a stable `id`, `title`, representative `path`, optional `parent`, and a visible `ready` selector; data-only variants share an entry. Skip the manifest and sitemap when an existing project runner already captures these pages; record its command in PROJECT_CONFIG.md.
 - Wrap the configured capture command with the project's server startup and safe sample-data setup, using `--setup <module>` when a capture needs authentication or interaction.
 - Keep captures reproducible with fixed data, fonts, and rendering environment, and, when **Screenshots** is `committed`, wire `--check` into PR verification for UI, styles, layouts, assets, dependencies, or capture-setup changes.
 
@@ -30,10 +43,8 @@ Keep credentials and browser session files out of source control.
 
 ## Capture and review
 
-- Run the capture command after frontend changes, including copy that can affect fit, and commit the generated `docs/ui/README.md` sitemap and, per **Screenshots**, `docs/ui/screenshots/<id>/{desktop,mobile}.png` with the change.
-- Give the configured reviewer the sitemap, affected images, intended change, and previous images for comparison before shipping.
-- Check clear controls and hierarchy, consistent spacing and alignment, purposeful whitespace, readable text and contrast, usable mobile targets, and clipping or overflow.
-- Prefer short, specific action labels and familiar words understandable around an eighth-grade reading level, keeping text needed to explain consequences or prevent mistakes.
+- Run the capture command after frontend changes, including copy, and commit the generated `docs/ui/README.md` sitemap and, per **Screenshots**, `docs/ui/screenshots/<id>/{desktop,mobile}.png` with the change.
+- Give the configured reviewer only the affected captures and the screen check first, so it reads each screen as a new visitor would; then give it the intended change, previous images, and sitemap to compare before shipping.
 - Fix findings by template ID and viewport, regenerate the batch, and have the reviewer verify fixes within the existing review-cycle limit.
 - Link the sitemap and record the reviewed code commit and result in the PR; report unavailable capture or visual review as a blocker.
 

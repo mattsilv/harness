@@ -31,7 +31,7 @@ flowchart LR
 | [`template/docs/MAINTENANCE.md`](template/docs/MAINTENANCE.md) | The recurring maintenance audit. | yes |
 | [`template/docs/kaizen/*.md`](template/docs/kaizen/) | One kaizen prompt per category, run by the weekly maintenance item for the categories listed in project config. | yes |
 | [`template/docs/RUNBOOK.md`](template/docs/RUNBOOK.md) | Skeleton for the project's working commands and known vendor errors, read on demand. | yes |
-| [`template/docs/FRONTEND.md`](template/docs/FRONTEND.md) | Optional visual sitemap, committed screenshots, and pre-ship review, enabled in project config. | yes |
+| [`template/docs/FRONTEND.md`](template/docs/FRONTEND.md) | Eight-question screen check for every visible change; optional visual sitemap, committed screenshots, and pre-ship review, enabled in project config. | yes |
 | [`template/docs/CI.md`](template/docs/CI.md) | The required merge check, and a checklist for CI workflows, runner storage, and runner capacity when many agents merge in parallel, read on demand. | yes |
 | [`template/docs/languages/*.md`](template/docs/languages/) | Language-specific rules, read on demand. | yes |
 | [`template/scripts/`](template/scripts/) | `pr-wait.sh` (wait for a PR to merge and its base-branch runs to finish, stop on a conflict or failure) and `overlap-check.sh` (files another open PR or worktree also changes), linked from the runbook. | yes |
