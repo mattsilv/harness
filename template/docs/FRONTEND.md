@@ -1,10 +1,23 @@
 # Frontend review
 
-Applies when **Frontend review** is `on` in PROJECT_CONFIG.md.
+The screen check applies to every visible change except a typo fix. The rest applies when **Frontend review** is `on` in PROJECT_CONFIG.md.
+
+## Screen check
+
+Look at each changed screen whole, on desktop and mobile, once per PR; for a shared component, one representative screen is enough. From the screenshots alone, write one sentence saying what the screen is for and what to do first; if you can't, the screen fails. Then answer each question. Fix each "no" that your change causes, and list the others in the PR as found work instead of widening the change.
+
+1. Does each fact, question, choice, and control appear only once, counting two that mean nearly the same? A repeat that helps someone act, such as a button on each row, is fine.
+2. Would someone using this screen miss each element if it were gone? Keep what the law or safety requires.
+3. Would an average person understand every word, at about an eighth-grade reading level, with nothing internal or technical showing? Keep text that explains consequences or prevents mistakes.
+4. Is each control beside what it acts on and clearly a control, with the main action the easiest to find?
+5. Does the main content start within the first viewport height on mobile, with no large unused space or oversized images on either size?
+6. Do rows, icons, and gaps line up, with similar things looking alike and nothing clipped, crowded, or overflowing?
+7. Do size and contrast match importance, with readable text and easy mobile tap targets?
+8. Is everything shown useful now, with no empty sections, expired items, or questions that don't apply?
 
 ## Setup once
 
-- Create `docs/ui/templates.json` with `viewports` and `templates`, giving each distinct page template or materially different state a stable `id`, `title`, representative `path`, optional `parent`, and a visible `ready` selector; data-only variants share an entry.
+- Create `docs/ui/templates.json` with `viewports` and `templates`, giving each distinct page template or materially different state a stable `id`, `title`, representative `path`, optional `parent`, and a visible `ready` selector; data-only variants share an entry. When an existing project runner already captures these pages, record its command in PROJECT_CONFIG.md and skip the manifest and sitemap; its page names replace template IDs below, and the PR lists the pages and viewports reviewed.
 - Wrap the configured capture command with the project's server startup and safe sample-data setup, using `--setup <module>` when a capture needs authentication or interaction.
 - Keep captures reproducible with fixed data, fonts, and rendering environment, and, when **Screenshots** is `committed`, wire `--check` into PR verification for UI, styles, layouts, assets, dependencies, or capture-setup changes.
 
@@ -30,11 +43,9 @@ Keep credentials and browser session files out of source control.
 
 ## Capture and review
 
-- Run the capture command after frontend changes, including copy that can affect fit, and commit the generated `docs/ui/README.md` sitemap and, per **Screenshots**, `docs/ui/screenshots/<id>/{desktop,mobile}.png` with the change.
-- Give the configured reviewer the sitemap, affected images, intended change, and previous images for comparison before shipping.
-- Check clear controls and hierarchy, consistent spacing and alignment, purposeful whitespace, readable text and contrast, usable mobile targets, and clipping or overflow.
-- Prefer short, specific action labels and familiar words understandable around an eighth-grade reading level, keeping text needed to explain consequences or prevent mistakes.
-- Fix findings by template ID and viewport, regenerate the batch, and have the reviewer verify fixes within the existing review-cycle limit.
+- Run the capture command after frontend changes, including copy, and commit the generated `docs/ui/README.md` sitemap and, per **Screenshots**, `docs/ui/screenshots/<id>/{desktop,mobile}.png` with the change.
+- Give the configured reviewer only the affected captures, their viewport sizes, and the screen check first, so it reads each screen as a new visitor would. After it returns its answers, give it the intended change, previous images, and sitemap to compare before shipping.
+- Fix findings your change caused, by template ID and viewport, and list the rest in the PR as found work; regenerate the batch, and have the reviewer verify fixes within the existing review-cycle limit.
 - Link the sitemap and record the reviewed code commit and result in the PR; report unavailable capture or visual review as a blocker.
 
 The CLI reuses one browser for the batch; `--check` compares without overwriting.

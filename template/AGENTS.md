@@ -125,11 +125,11 @@ review: keep, confidence medium (claude-fable-5-2, 2026-11-10): operator evidenc
     source: operator, 2026-09
     review: keep, confidence medium (claude-fable-5-2, 2026-11-10): operator request (#38); cheap pointer; self-report
     decision: moved the skill name to PROJECT_CONFIG.md (operator, 2026-09-26); the rule stays. Claude Code only: Codex has no official equivalent, and naming none keeps other runtimes from hunting for it. -->
-  - Replay changed interactions from the user’s starting state through the result. For visual changes except copy, check desktop and mobile screenshots. Fix jumps, misalignment, spacing, clipping and crowding.
+  - Replay changed interactions from the user’s starting state through the result. For visual changes, including copy, run docs/FRONTEND.md's screen check on desktop and mobile screenshots. Fix failures and jumps.
     <!-- ui-2
-    why: Still screenshots missed layout jumps during input and failures on restored sessions. Replay exposes what changes between frames. Copy alone rarely needs a visual check.
+    why: Still screenshots missed layout jumps during input and failures on restored sessions. Replay exposes what changes between frames.
     source: operator feedback and interaction tests, 2026-12
-    review: keep, confidence medium (claude-fable-5-2, 2026-11-10): captures found wording and layout issues in the reviewed sessions and caused no friction; transcripts; 2026-11-25: named what to look for, because the operator still sent screenshots of uneven padding, misalignment, bad crops, and crowded text in 8 projects (about 19 corrections) after agents had taken the captures -->
+    review: keep, confidence medium (claude-fable-5-2, 2026-11-10): captures found wording and layout issues in the reviewed sessions and caused no friction; transcripts; 2026-11-25: named what to look for, because the operator still sent screenshots of uneven padding, misalignment, bad crops, and crowded text in 8 projects (about 19 corrections) after agents had taken the captures; 2026-12-24: dropped the copy exception and moved what to look for into the docs/FRONTEND.md screen check, because about half of 84 operator corrections across 12 projects were about repeated, needless or unclear content, and only 8 about alignment; transcripts -->
 - **Delivery:**
   - Work on a branch and merge via PR when checks and Merge policy allow. Never push directly to the default branch, and never bypass required checks.
     <!-- delivery-1
