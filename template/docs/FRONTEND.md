@@ -1,14 +1,22 @@
 # Frontend review
 
-The screen check applies to every visible change except a typo fix. The rest applies when **Frontend review** is `on` in PROJECT_CONFIG.md.
+The wording read and the screen check apply to every visible change except a typo fix. The rest applies when **Frontend review** is `on` in PROJECT_CONFIG.md.
+
+## Wording read
+
+When a change adds or rewrites wording, do this on the draft before building, and again on the finished screens:
+
+- List all the wording in the order a person meets it, from the link preview, message, or email through each screen and button to what follows, including the unchanged wording around the change.
+- Give a fresh subagent only that list, who the reader is, and questions 1 to 3 below, asked across the whole sequence. Without subagents, reread the list from the top as that person.
+- Fix the findings your change causes, cutting before rewording and keeping what the operator already decided, and list the others in the PR as found work.
 
 ## Screen check
 
 Look at each changed screen whole, on desktop and mobile, once per PR; for a shared component, one representative screen is enough. From the screenshots alone, write one sentence saying what the screen is for and what to do first; if you can't, the screen fails. Then answer each question. Fix each "no" that your change causes, and list the others in the PR as found work instead of widening the change.
 
-1. Does each fact, question, choice, and control appear only once, counting two that mean nearly the same? A repeat that helps someone act, such as a button on each row, is fine.
-2. Would someone using this screen miss each element if it were gone? Keep what the law or safety requires.
-3. Would an average person understand every word, at about an eighth-grade reading level, with nothing internal or technical showing? Keep text that explains consequences or prevents mistakes.
+1. Does each fact, question, choice, and control appear only once, counting two that mean nearly the same, and keep one name throughout? A repeat that helps someone act, such as a button on each row, is fine.
+2. Would someone using this screen miss each element, line, and word if it were gone? Keep what the law or safety requires.
+3. Would an average person understand every word, at about an eighth-grade reading level, with nothing internal or technical showing, and does every line agree with the others, unlike a "free" plan that asks for a card? Keep text that explains consequences or prevents mistakes.
 4. Is each control beside what it acts on and clearly a control, with the main action the easiest to find?
 5. Does the main content start within the first viewport height on mobile, with no large unused space or oversized images on either size?
 6. Do rows, icons, and gaps line up, with similar things looking alike and nothing clipped, crowded, or overflowing?
