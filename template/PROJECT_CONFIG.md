@@ -31,7 +31,7 @@ Defaults and identifiers only; never store secret values here. Every value is a 
 
 - **Kaizen:** `engineering`; the categories the weekly kaizen item runs, each a prompt in [docs/kaizen/](docs/kaizen/).
 
-- **Review exemption:** `on`: a docs or copy change under about 100 lines needs no independent review once the required CI check passes; `none` reviews every change. Merge policy and Frontend review still apply. Never exempt: agent instruction files, config, CI, and anything under AGENTS.md's approvals; nothing is exempt while **Required CI check** is `none`.
+- **Review exemption:** `on`: a docs or copy change under about 100 lines needs no independent review once the required CI check passes; `none` reviews every change. Merge policy and docs/FRONTEND.md still apply. Never exempt: agent instruction files, config, CI, and anything under AGENTS.md's approvals; nothing is exempt while **Required CI check** is `none`.
 
 - **Pace:** `thorough`: use the time and tokens the task needs; `fast` to prefer the quickest acceptable result without skipping checks, review, or approvals. Record any real session time or token limit here.
 

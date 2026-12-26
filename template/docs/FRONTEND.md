@@ -1,14 +1,14 @@
 # Frontend review
 
-The wording read and the screen check apply to every visible change except a typo fix. The rest applies when **Frontend review** is `on` in PROJECT_CONFIG.md.
+The screen check applies to every visible change except a typo fix, and the wording read to each one that adds or rewrites wording. The rest applies when **Frontend review** is `on` in PROJECT_CONFIG.md.
 
 ## Wording read
 
-When a change adds or rewrites wording, do this on the draft before building, and again on the finished screens:
+Do this on the draft before building, and again on the finished screens if any wording differs from the draft:
 
-- List all the wording in the order a person meets it, from the link preview, message, or email through each screen and button to what follows, including the unchanged wording around the change.
+- List all the wording in the order a person meets it, from the link preview, message, or email through each screen and button to what follows, including the unchanged wording around the change. Label each line (heading, button, error), with one list per path.
 - Give a fresh subagent only that list, who the reader is, and questions 1 to 3 below, asked across the whole sequence. Without subagents, reread the list from the top as that person.
-- Fix the findings your change causes, cutting before rewording and keeping what the operator already decided, and list the others in the PR as found work.
+- Fix the findings your change causes, cutting before rewording, and list the others in the PR as found work. If one goes against an operator decision, keep the decision and report the conflict.
 
 ## Screen check
 
